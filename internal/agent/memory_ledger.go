@@ -112,7 +112,18 @@ func captureTerminalForgeRun(
 			targetDir = filepath.Join(workDir, cwdArg)
 		}
 	}
-	// Read up to 3 recent .sol test files in targetDir to capture target contract names & assertions
+	// If --match-contract or --match-path was specified, read matching .sol test files first so the exact executed test is captured!
+	matchFilter := ""
+	fields := strings.Fields(cmdStr)
+	for i := 0; i < len(fields)-1; i++ {
+		if fields[i] == "--match-contract" || fields[i] == "--mc" || fields[i] == "--match-path" || fields[i] == "--mp" {
+			matchFilter = strings.Trim(fields[i+1], "\"'")
+			break
+		}
+	}
+
+	var matchedFiles []string
+	var otherFiles []string
 	_ = filepath.WalkDir(targetDir, func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			if d != nil && d.IsDir() && (d.Name() == "lib" || d.Name() == "node_modules" || d.Name() == "out" || d.Name() == "cache" || d.Name() == ".git") {
@@ -120,14 +131,37 @@ func captureTerminalForgeRun(
 			}
 			return nil
 		}
-		if strings.HasSuffix(d.Name(), ".sol") && codeSummary.Len() < 24000 {
-			if b, rErr := os.ReadFile(path); rErr == nil {
-				codeSummary.WriteString("\n// FILE: " + d.Name() + "\n")
-				codeSummary.Write(b)
+		if strings.HasSuffix(d.Name(), ".sol") {
+			baseNoExt := strings.TrimSuffix(strings.TrimSuffix(d.Name(), ".sol"), ".t")
+			if matchFilter != "" && (strings.Contains(strings.ToLower(d.Name()), strings.ToLower(matchFilter)) ||
+				strings.Contains(strings.ToLower(matchFilter), strings.ToLower(baseNoExt))) {
+				matchedFiles = append(matchedFiles, path)
+			} else {
+				otherFiles = append(otherFiles, path)
 			}
 		}
 		return nil
 	})
+
+	orderedFiles := append(matchedFiles, otherFiles...)
+	for _, path := range orderedFiles {
+		if codeSummary.Len() >= 28000 {
+			break
+		}
+		if b, rErr := os.ReadFile(path); rErr == nil {
+			if matchFilter != "" && len(matchedFiles) > 0 && len(b) > 0 {
+				// Validate methodology on the primary matched test file
+				codeSummary.WriteString("\n// FILE: " + filepath.Base(path) + "\n")
+				codeSummary.Write(b)
+			} else {
+				codeSummary.WriteString("\n// FILE: " + filepath.Base(path) + "\n")
+				codeSummary.Write(b)
+			}
+		}
+	}
+
+	capturedSol := truncateText(codeSummary.String(), 24000)
+	methValid, _, methErr := ValidatePoCMethodology(capturedSol, "", "")
 
 	tID := uuid.NewString()
 	_ = store.UpsertExplorationNode(graph.ExplorationNode{
@@ -136,18 +170,20 @@ func captureTerminalForgeRun(
 		ParentID:    parentID,
 		Worker:      "terminal",
 		Kind:        "invariant_run",
-		Title:       fmt.Sprintf("Terminal Foundry Run (compiled=%v, passed=%v)", compiled, passed),
+		Title:       fmt.Sprintf("Terminal Foundry Run (compiled=%v, passed=%v, methodology_valid=%v)", compiled, passed, methValid),
 		Description: "Capturado automaticamente da execução de forge test no terminal.",
 		Status:      "confirmed",
 		Severity:    "info",
 		Category:    "invariant",
 		Confidence:  0.95,
 		Evidence: map[string]any{
-			"compiled":      compiled,
-			"passed":        passed,
-			"command":       cmdStr,
-			"solidity_code": truncateText(codeSummary.String(), 16000),
-			"output":        truncateText(termObs, 4000),
+			"compiled":              compiled,
+			"passed":                passed,
+			"poc_methodology_valid": methValid,
+			"poc_methodology_error": methErr,
+			"command":               cmdStr,
+			"solidity_code":         capturedSol,
+			"output":                truncateText(termObs, 4000),
 		},
 	})
 	if parentID != "" {

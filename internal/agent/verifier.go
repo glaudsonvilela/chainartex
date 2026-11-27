@@ -13,9 +13,106 @@ import (
 )
 
 var (
-	reSolAssertion = regexp.MustCompile(`(?i)\b(assert(?:Eq|Gt|Ge|Lt|Le|True|False|ApproxEqAbs|ApproxEqRel)?|expectRevert|require)\s*\(`)
-	reCitedSolPath = regexp.MustCompile(`\b((?:src|contracts)/[A-Za-z0-9_./-]+\.sol)\b`)
+	reSolAssertion    = regexp.MustCompile(`(?i)\b(assert(?:Eq|Gt|Ge|Lt|Le|True|False|ApproxEqAbs|ApproxEqRel)?|expectRevert|require)\s*\(`)
+	reCitedSolPath    = regexp.MustCompile(`\b((?:src|contracts)/[A-Za-z0-9_./-]+\.sol)\b`)
+	reForkSelect      = regexp.MustCompile(`(?i)\b(createSelectFork|selectFork|createFork)\s*\(`)
+	reTimeWarpRoll    = regexp.MustCompile(`(?i)\bvm\.(warp|roll)\s*\(`)
+	reExternalDEXCall = regexp.MustCompile(`(?i)\b(exactInputSingle|exactInput|exactOutputSingle|swapExactTokensForTokens|UniRouter|ISwapRouter|IUniswapV3Pool)\b`)
+	reCheatSpoof      = regexp.MustCompile(`(?i)\bvm\.(mockCall|etch|store)\s*\(`)
+	reTestFuncHeader  = regexp.MustCompile(`(?i)\bfunction\s+test[A-Za-z0-9_]*\s*\(`)
+	reDealCall        = regexp.MustCompile(`(?i)\b(?:vm\.)?deal\s*\(`)
+	reBalanceSnap     = regexp.MustCompile(`(?i)\.balanceOf\s*\(`)
 )
+
+// ValidatePoCMethodology performs deterministic static analysis on a Solidity PoC test and finding description
+// to catch classic DeFi false-positive methodology errors before a finding can be marked VERIFIED-POC or approved:
+//  1. Target Spoofing: vm.mockCall, vm.etch, or vm.store used to fake state or return values.
+//  2. Fork Time-Travel + Frozen External DEX Arbitrage: pinning a fork block with createSelectFork, advancing
+//     time/block via vm.warp/vm.roll while injecting a newer oracle price, and liquidating on an external DEX
+//     (e.g. Uniswap V3) whose reserves are still frozen at the old fork block.
+//  3. Multi-Timestamp Directional Oracle Lookahead: executing swap leg 1 at timestamp T1, calling vm.warp/vm.roll
+//     to a future timestamp T2 with a second historical oracle payload (e.g. oldRaw -> swap -> warp -> newRaw -> swap),
+//     and counting the market price movement between T1 and T2 as an exploit drain.
+//  4. Mid-Test Artificial Capital Minting: calling deal()/vm.deal() inside a test_* function after initial balanceOf snapshots.
+func ValidatePoCMethodology(solCode, description, impact string) (valid bool, warnings []string, hardRejectReason string) {
+	code := strings.TrimSpace(solCode)
+	combinedText := strings.ToLower(description + "\n" + impact)
+
+	// Check if the finding itself admits the mechanism is an official contest Known Issue / Out-of-Scope behavior.
+	if (strings.Contains(combinedText, "contest-known-issues") ||
+		strings.Contains(combinedText, "audit_known_issues") ||
+		(strings.Contains(combinedText, "known issue") && strings.Contains(combinedText, "documenta"))) &&
+		!strings.Contains(combinedText, "novo vetor") {
+		warnings = append(warnings, "O próprio relatório cita a documentação de Known Issues (contest-known-issues) do protocolo.")
+	}
+
+	if code == "" {
+		return true, warnings, ""
+	}
+	codeLow := strings.ToLower(code)
+
+	// 1. Target spoofing cheatcodes
+	if m := reCheatSpoof.FindString(code); m != "" {
+		return false, warnings, fmt.Sprintf("FALHA METODOLÓGICA DE POC (Spoofing de Estado): o teste utiliza `%s` para adulterar armazenamento, bytecode ou retorno de chamada externa em vez de provar o comportamento real do contrato.", strings.TrimSpace(m))
+	}
+
+	// 2. Fork Time-Travel + Frozen External DEX Liquidation
+	hasFork := reForkSelect.MatchString(code)
+	warpMatches := reTimeWarpRoll.FindAllStringIndex(code, -1)
+	hasExternalDEX := reExternalDEXCall.MatchString(code)
+	hasTwoDistinctOraclePayloads := (strings.Contains(codeLow, "oldraw") && strings.Contains(codeLow, "newraw")) ||
+		strings.Count(codeLow, "oracle.call(") >= 2 ||
+		strings.Count(codeLow, "o.call(") >= 2
+
+	if hasFork && len(warpMatches) >= 2 && hasTwoDistinctOraclePayloads && hasExternalDEX {
+		return false, warnings, "FALHA METODOLÓGICA DE POC (Fork Time-Travel + DEX Congelada): o teste fixa o fork em um bloco antigo (`createSelectFork`), avança o tempo com `vm.warp`/`vm.roll` injetando preço futuro no oráculo alvo (`oldRaw` → `newRaw`), e liquida na DEX externa (ex: Uniswap V3) cujo estado no fork permaneceu congelado no preço do bloco antigo. Além disso, dividir as pernas entre dois timestamps distintos captura variação direcional de mercado (lookahead), não dreno do protocolo."
+	}
+
+	// 3. Multi-Timestamp Clairvoyant Oracle Lookahead across trade legs (Leg 1 at T1 -> vm.warp + oracle update -> Leg 2 at T2)
+	testLocs := reTestFuncHeader.FindAllStringIndex(code, -1)
+	checkBodies := []string{codeLow}
+	if len(testLocs) > 0 {
+		checkBodies = nil
+		for i, loc := range testLocs {
+			end := len(code)
+			if i+1 < len(testLocs) {
+				end = testLocs[i+1][0]
+			}
+			checkBodies = append(checkBodies, strings.ToLower(code[loc[0]:end]))
+		}
+	}
+	reSwapCall := regexp.MustCompile(`(?i)\.(swap|sw)\s*\(`)
+	reOracleUpdateCall := regexp.MustCompile(`(?i)(newraw\s*\(|oracle\.call\s*\(|\bo\.call\s*\(|updateprice|setprice|updatepricefeeds)`)
+	for _, bodyLow := range checkBodies {
+		swapLocs := reSwapCall.FindAllStringIndex(bodyLow, -1)
+		if len(swapLocs) >= 2 {
+			firstSwapEnd := swapLocs[0][1]
+			lastSwapStart := swapLocs[len(swapLocs)-1][0]
+			if lastSwapStart > firstSwapEnd {
+				middle := bodyLow[firstSwapEnd:lastSwapStart]
+				if reTimeWarpRoll.MatchString(middle) && reOracleUpdateCall.MatchString(middle) {
+					return false, warnings, "FALHA METODOLÓGICA DE POC (Lookahead Temporal entre Pernas de Swap): o teste executa a Perna 1 no timestamp T1, avança o tempo com `vm.warp`/`vm.roll` para um timestamp futuro T2 aplicando uma nova atualização de oráculo onde o preço de mercado mudou, e executa a Perna 2 em T2. Lucrar com a queda/alta real do ativo entre T1 e T2 é especulação direcional com bola de cristal (lookahead), não um exploit do contrato. Para provar dreno por choque de oráculo, ambas as pernas devem ser executadas APÓS o choque sob o MESMO preço de referência e gerar lucro líquido positivo marcado nesse mesmo preço."
+				}
+			}
+		}
+	}
+
+	// 4. Mid-test deal() after balanceOf snapshot inside a test_* function
+	for i, loc := range testLocs {
+		end := len(code)
+		if i+1 < len(testLocs) {
+			end = testLocs[i+1][0]
+		}
+		fnBody := code[loc[0]:end]
+		balLoc := reBalanceSnap.FindStringIndex(fnBody)
+		dealLoc := reDealCall.FindStringIndex(fnBody)
+		if balLoc != nil && dealLoc != nil && dealLoc[0] > balLoc[0] {
+			return false, warnings, "FALHA METODOLÓGICA DE POC (Mint Artificial Pós-Snapshot): `deal()`/`vm.deal()` foi chamado dentro da função de teste APÓS a leitura inicial de `balanceOf`, inflando artificialmente o lucro calculado."
+		}
+	}
+
+	return true, warnings, ""
+}
 
 // ValidatePoCExecutionBinding enforces a strict cryptographic and semantic link between a finding claim
 // and an actual Foundry execution node ("invariant_run"):
@@ -96,6 +193,13 @@ func ValidatePoCExecutionBinding(
 		}
 		if !matchesTarget {
 			continue
+		}
+
+		if okMeth, _, methReject := ValidatePoCMethodology(solCode, claimTitle, ""); !okMeth {
+			return false, methReject, map[string]any{
+				"poc_methodology_valid": false,
+				"poc_methodology_error": methReject,
+			}
 		}
 
 		sum := sha256.Sum256([]byte(solCode))

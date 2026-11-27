@@ -84,7 +84,11 @@ MODO CAÇA CONTÍNUA (opcional, somente quando o operador seleciona esse modo):
 - Os passos dos Workers não descontam turnos do Planner. No modo contínuo não há teto acumulado para exploração ou verificação; no modo limitado há uma reserva de verificação separada.
 - Evite reler arquivos inteiros repetidamente (use a Memória Compartilhada de Código + get_contract_hierarchy).
 - Em caça contínua, considere novas hipóteses e fuzzing quando houver evidências de que novas explorações podem ser úteis; não fabrique criticidade.
-- Todo achado HIGH/CRITICAL passa imediatamente pelo PoC-Prover inline + Juiz Independente no fechamento.`
+- REGRAS ANTI-FALSO-POSITIVO EM POCS DE FORK E ORÁCULO (OBRIGATÓRIO):
+  1. NUNCA divida duas pernas de trade em timestamps diferentes (ex: vender em T1 com oldOracle -> vm.warp/vm.roll para T2 -> aplicar newOracle(T2) -> comprar em T2) para alegar dreno do pool! Ganhar com a queda/alta real do preço de mercado entre T1 e T2 é especulação direcional com bola de cristal (lookahead), NÃO é vulnerabilidade do contrato!
+  2. NUNCA use vm.warp/vm.roll em um fork fixo (createSelectFork no bloco B0) atualizando apenas o oráculo alvo para um bloco futuro B1 e liquidando o ativo em uma DEX externa (Uniswap/Pancake/Curve) no mesmo fork: o estado da DEX externa no fork continua congelado no preço antigo de B0, fabricando um lucro de arbitragem temporal impossível na mainnet!
+  3. Para provar dreno por choque de oráculo ou falha de bin/AMM, o ciclo completo do atacante (Perna 1 + Perna 2) DEVE ocorrer APÓS o choque sob o MESMO preço de referência e gerar lucro líquido positivo avaliado nesse mesmo preço de referência (descontando taxas). Se o ciclo na mesma cotação der prejuízo ou já constar como Known Issue / Fora de Escopo na documentação do projeto, DESCARTE a hipótese (discard_hypothesis) e NÃO chame confirm_finding!
+- Todo achado HIGH/CRITICAL passa imediatamente pelo PoC-Prover inline + Validador Metodológico de PoC + Juiz Independente no fechamento.`
 
 // runUnifiedAutonomousAgent gives the Planner full autonomous control including spawning a 3-worker concurrent ARTEX squad,
 // Hunt-Until-Critical continuous creative campaigns, Auto-Invariant Fuzzing, Inline PoC-Prover, and live user steering.
@@ -620,6 +624,9 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 				})
 				_ = e.store.UpsertExplorationEdge(graph.ExplorationEdge{ID: uuid.NewString(), AuditID: sess.ID, FromID: parent, ToID: tID, Relation: "yields"})
 				obs = fmt.Sprintf("Anvil Fork (compiled=%v, passed=%v, %dms):\n%s", res.Compiled, res.Passed, res.DurationMs, res.Output)
+				if okMeth, _, methReject := ValidatePoCMethodology(solCode, "", ""); !okMeth {
+					obs += "\n\n[ALERTA CRÍTICO DO VERIFICADOR METODOLÓGICO DE POC — FALSO POSITIVO DETECTADO]:\n" + methReject + "\nEsta PoC NÃO será aceita como VERIFIED-POC pelo Juiz. Corrija a metodologia (teste ambas as pernas na MESMA cotação pós-choque sem lookahead temporal e sem liquidar contra DEX congelada após vm.warp) ou descarte a hipótese com discard_hypothesis!"
+				}
 				_, _ = e.postChat(sess.ID, "tool", "logic", "tool_card", fmt.Sprintf("Anvil Fork(%s) compiled=%v passed=%v", testName, res.Compiled, res.Passed), "```text\n"+truncateText(res.Output, 1400)+"\n```", nil)
 			}
 
@@ -806,6 +813,9 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 				})
 				_ = e.store.UpsertExplorationEdge(graph.ExplorationEdge{ID: uuid.NewString(), AuditID: sess.ID, FromID: parent, ToID: tID, Relation: "yields"})
 				obs = fmt.Sprintf("Foundry (compiled=%v, passed=%v, %dms):\n%s", compiled, passed, durMs, traceOut)
+				if okMeth, _, methReject := ValidatePoCMethodology(solCode, "", ""); !okMeth {
+					obs += "\n\n[ALERTA CRÍTICO DO VERIFICADOR METODOLÓGICO DE POC — FALSO POSITIVO DETECTADO]:\n" + methReject + "\nEsta PoC NÃO será aceita como VERIFIED-POC pelo Juiz. Corrija a metodologia ou descarte a hipótese com discard_hypothesis!"
+				}
 				_, _ = e.postChat(sess.ID, "tool", "logic", "tool_card", fmt.Sprintf("Foundry(%s) compiled=%v passed=%v", testName, compiled, passed), "```text\n"+truncateText(traceOut, 1400)+"\n```", nil)
 			}
 
@@ -1106,13 +1116,17 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 	}
 
 complete:
-	approvedFindings, judgeSection := 0, ""
+	approvedFindings, refutedFindings, judgeSection := 0, 0, ""
 	if completionStatus == graph.AuditCompleted && !guard.StopRequested() && ctx.Err() == nil {
-		_, approvedFindings, _, judgeSection = e.RunFinalVerificationAndJudgePhase(ctx, &sess, workDir, client, guard)
+		_, approvedFindings, refutedFindings, judgeSection = e.RunFinalVerificationAndJudgePhase(ctx, &sess, workDir, client, guard)
 	}
 	if guard.StopRequested() || ctx.Err() != nil {
 		completionStatus = graph.AuditPaused
 		finalSummary = "Missão pausada por solicitação de parada ou interrupção da execução. Os dados salvos foram preservados; o objetivo não foi marcado como concluído."
+	} else if completionStatus == graph.AuditCompleted && refutedFindings > 0 && approvedFindings == 0 {
+		rectification := "### ⚠️ Retificação Automática do Verificador & Juiz Independente — Falso Positivo Refutado\n" +
+			"> **Atenção:** Todos os candidatos a vulnerabilidade reportados nesta sessão foram **REFUTADOS** na fase de verificação independente (falha metodológica na PoC de fork/tempo ou comportamento não-explorável sob cotação constante). **Nenhum exploit válido de nível High ou Critical foi comprovado.** Veja os detalhes técnicos na seção *Veredito Final — PoC-Prover & Juiz Independente* abaixo.\n\n---\n\n"
+		finalSummary = rectification + finalSummary
 	}
 
 	// Coverage belongs to code analysis, not to a name/address lookup that happened to clone a repository.

@@ -100,7 +100,7 @@ func (e *Engine) RunPoCProverWorker(
 	}
 	initPrompt.WriteString("\nREGRA OBRIGATÓRIA: você tem no máximo 1 leitura opcional. Escreva e execute 'test_hypothesis_foundry' ou 'run_stateful_fuzzer' IMEDIATAMENTE usando os construtores e o setUp() acima. Se houver erro de compilação, corrija e reexecute até passar!")
 
-	client = client.WithConversation()
+	client = client.WithoutTools().WithConversation()
 	history := []llm.Message{
 		{Role: "system", Content: pocProverSystemPrompt},
 		{Role: "user", Content: initPrompt.String()},
@@ -137,7 +137,7 @@ func (e *Engine) RunPoCProverWorker(
 		sess.TokensUsed = curTokens
 		_ = e.store.UpdateAudit(*sess)
 
-		step, parseErr := parsePlannerStep(resp.Content)
+		step, parseErr := parsePlannerStepFromResponse(resp)
 		if parseErr != nil {
 			history = append(history,
 				llm.Message{Role: "assistant", Content: resp.Content},
@@ -252,6 +252,10 @@ func (e *Engine) RunPoCProverWorker(
 					"```text\n"+truncateText(res.Output, 1400)+"\n```", nil)
 
 				if res.Compiled && res.Passed {
+					if okMeth, _, methReject := ValidatePoCMethodology(solCode, finding.Description, fmt.Sprintf("%v", finding.Evidence["impact"])); !okMeth {
+						obs = fmt.Sprintf("Foundry compilou e passou, MAS A POC FOI REJEITADA POR FALHA METODOLÓGICA (Falso Positivo): %s\nReescreva o teste sem Time-Travel/Lookahead entre pernas, sem liquidar em DEX congelada após vm.warp e sem vm.mockCall/vm.store, ou chame conclude_unverifiable!", methReject)
+						break
+					}
 					result.RunID = tID
 					if snap, sErr := e.store.GetAuditSnapshot(sess.ID); sErr == nil {
 						okBind, bindMsg, _ := ValidatePoCExecutionBinding(snap, tID, finding.ID, file, fn, finding.Title)
@@ -392,6 +396,25 @@ func (e *Engine) RunFinalVerificationAndJudgePhase(
 		fn := fmt.Sprintf("%v", f.Evidence["function"])
 		if fn == "<nil>" {
 			fn = ""
+		}
+		// Attach latest captured PoC code/methodology errors from terminal or sandbox runs if not already attached
+		if fmt.Sprintf("%v", f.Evidence["poc_code"]) == "" || fmt.Sprintf("%v", f.Evidence["poc_code"]) == "<nil>" {
+			if snapNow, sErr := e.store.GetAuditSnapshot(sess.ID); sErr == nil {
+				for i := len(snapNow.ExplorationNodes) - 1; i >= 0; i-- {
+					rn := snapNow.ExplorationNodes[i]
+					if rn.Kind == "invariant_run" && boolFromEvidence(rn.Evidence, "passed") {
+						if sc := strings.TrimSpace(fmt.Sprintf("%v", rn.Evidence["solidity_code"])); sc != "" && sc != "<nil>" {
+							f.Evidence["poc_code"] = sc
+							if okM, _, mRej := ValidatePoCMethodology(sc, f.Description, fmt.Sprintf("%v", f.Evidence["impact"])); !okM {
+								hasPoC = false
+								f.Evidence["poc_methodology_valid"] = false
+								f.Evidence["poc_methodology_error"] = mRej
+							}
+							break
+						}
+					}
+				}
+			}
 		}
 		hCtx := ""
 		if hierarchy != nil && (file != "" || fn != "") {

@@ -427,3 +427,84 @@ func TestAntiLoopCacheBatchExecutionTerminalForgeCaptureAndMemoryLedger(t *testi
 		t.Fatalf("expected memory ledger to include discarded hypotheses and evidence records, got:\n%s", ledger)
 	}
 }
+
+func TestPoCMethodologyRejectsTimeTravelAndFrozenForkFalsePositives(t *testing.T) {
+	// 1. Fork time-travel + frozen Uniswap DEX liquidation (exact OracleDrain.t.sol pattern)
+	timeTravelForkPoC := `
+contract OracleDrainTest {
+    function setUp() public {
+        vm.createSelectFork("https://eth.drpc.org", 26507224);
+    }
+    function oldRaw() internal pure returns (bytes memory) { return hex"01"; }
+    function newRaw() internal pure returns (bytes memory) { return hex"02"; }
+    function test_realized_usdc_profit_uniswap() public {
+        vm.roll(26507225); vm.warp(1795790711);
+        (bool ok,) = oracle.call(oldRaw());
+        seller.swap(true, 20 ether);
+        vm.roll(26507237); vm.warp(1795790855);
+        (ok,) = oracle.call(newRaw());
+        buyer.swap(false, 30000e6);
+        UniRouter(router).exactInputSingle(params);
+        assertGt(finalU, initialU);
+    }
+}`
+	valid, _, reason := ValidatePoCMethodology(timeTravelForkPoC, "Oracle shock drain on MetricOmmPool", "Drain 99% WETH")
+	if valid || reason == "" {
+		t.Fatalf("expected ValidatePoCMethodology to reject fork time-travel + frozen DEX liquidation, got valid=%v reason=%q", valid, reason)
+	}
+
+	// 2. Two-account multi-timestamp lookahead without external DEX
+	lookaheadPoC := `
+contract LookaheadTest {
+    function oldRaw() internal pure returns (bytes memory) { return hex"01"; }
+    function newRaw() internal pure returns (bytes memory) { return hex"02"; }
+    function test_two_account_oracle_shock_drain() public {
+        vm.roll(26507225); vm.warp(1795790711);
+        oracle.call(oldRaw());
+        seller.swap(true, 20 ether);
+        vm.roll(26507237); vm.warp(1795790855);
+        oracle.call(newRaw());
+        buyer.swap(false, 30000e6);
+        assertGt(profit, 0);
+    }
+}`
+	valid2, _, reason2 := ValidatePoCMethodology(lookaheadPoC, "Two-leg oracle shock", "Drain")
+	if valid2 || reason2 == "" {
+		t.Fatalf("expected ValidatePoCMethodology to reject multi-timestamp lookahead between swap legs, got valid=%v reason=%q", valid2, reason2)
+	}
+
+	// 3. Mid-test deal() after initial balanceOf snapshot
+	midTestDealPoC := `
+contract MidDealTest {
+    function test_fake_profit() public {
+        uint256 initialU = usdc.balanceOf(address(this));
+        MetricOmmPool(pool).swap(true, 1 ether);
+        deal(address(usdc), address(this), 1000e6);
+        uint256 finalU = usdc.balanceOf(address(this));
+        assertGt(finalU, initialU);
+    }
+}`
+	valid3, _, reason3 := ValidatePoCMethodology(midTestDealPoC, "Profit test", "Drain")
+	if valid3 || reason3 == "" {
+		t.Fatalf("expected ValidatePoCMethodology to reject mid-test deal() after balanceOf snapshot, got valid=%v reason=%q", valid3, reason3)
+	}
+
+	// 4. Judge deterministically refutes a finding whose PoC fails ValidatePoCMethodology
+	finding := graph.ExplorationNode{
+		ID:          "f-oracle",
+		Title:       "Dreno de WETH por ciclo de duas pernas em torno de atualização do oracle",
+		Severity:    "high",
+		Category:    "economic",
+		Description: "Ciclo de duas pernas com atualização histórica do oracle.",
+		Evidence: map[string]any{
+			"file":     "src/MetricOmmPool.sol",
+			"function": "swap",
+			"impact":   "Dreno de 99% do WETH",
+			"poc_code": timeTravelForkPoC,
+		},
+	}
+	verdict, _ := RunLLMJudgeReviewWithContext(context.Background(), nil, finding, "", "", true)
+	if verdict.Approved || verdict.ProofStatus != "REFUTED" || verdict.CalibratedSeverity != "info" {
+		t.Fatalf("expected Judge to deterministically refute methodologically flawed PoC, got %+v", verdict)
+	}
+}

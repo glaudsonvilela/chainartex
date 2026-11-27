@@ -121,8 +121,21 @@ func (c *Client) Enabled() bool {
 	return c.BaseURL != ""
 }
 
+// WithoutTools returns a cloned client with ToolSpecs cleared and a fresh conversation state,
+// used for JSON-only evaluators (Judge, PoC-Prover, Economic Reasoner, Creative Mutator) so the provider
+// never emits a tool call instead of the requested JSON payload.
+func (c *Client) WithoutTools() *Client {
+	if c == nil {
+		return nil
+	}
+	cp := *c
+	cp.ToolSpecs = nil
+	cp.conversation = nil
+	return &cp
+}
+
 func (c *Client) Chat(ctx context.Context, systemPrompt, userPrompt string) (Response, error) {
-	return c.ChatHistory(ctx, []Message{
+	return c.WithoutTools().ChatHistory(ctx, []Message{
 		{Role: "system", Content: systemPrompt},
 		{Role: "user", Content: userPrompt},
 	})
