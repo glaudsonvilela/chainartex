@@ -72,7 +72,8 @@ flowchart TD
 
 ## Principais Diferenciais Técnicos
 
-### 1. Descoberta Autônoma por Nome, Endereço `0x` ou Tx Hash
+### 1. Descoberta Autônoma por Nome, Endereço `0x`, Tx Hash ou **Live EVM Radar ($1k+ Liquidez)**
+- **📡 Live EVM Radar & Auto-Pilot Hunter 24/7:** Varre em tempo real contratos e pools recém-lançados nas redes **Base, Arbitrum, BNB Smart Chain (BSC), Ethereum, Optimism e Polygon** com liquidez mínima configurável (`≥ $1,000 USD` a `≥ $50,000+ USD`). Antes de acionar o LLM, executa uma **pré-triagem de bytecode on-chain em ~2 segundos** via RPC (`eth_getCode`, slots de proxy EIP-1967, opcodes `DELEGATECALL`/`SELFDESTRUCT`/`CREATE2` e 24 seletores de alto risco como `sync()`, `skim()`, `burnPairTokens()`, `uniswapV2Call`, `uniswapV3SwapCallback`, `pancakeCall`, `onFlashLoan`, `upgradeToAndCall`, `initialize()`, `execute()` e `emergencyWithdraw()`), ranqueando os contratos por **Critical Vulnerability Risk Score (0–99)** e permitindo auditoria com **Anvil Fork em 1 clique** ou caça contínua automática a cada 5 minutos.
 - **Modo Auto + Caça Contínua:** Basta digitar o nome de um protocolo, colar o endereço de um contrato `0x...`, uma transação suspeita ou anexar arquivos `.md` de documentação.
 - **Resolução Multi-Explorador Sem Chave:** Baixa código-fonte verificado automaticamente encadeando **Sourcify** $\rightarrow$ **Blockscout v2** (keyless) $\rightarrow$ **Routescan** (keyless) $\rightarrow$ **Etherscan V2**, além de buscar repositórios oficiais no GitHub e catálogo DeFiLlama.
 - **Forense de Contratos Não-Verificados:** Quando o contrato não possui código-fonte público, o ChainArtex extrai seletores `PUSH4`, detecta opcodes críticos (`DELEGATECALL`, `SELFDESTRUCT`, `CREATE2`) e executa decompilação automática via **Heimdall-rs** (`decompiled.sol` + `abi.json`).

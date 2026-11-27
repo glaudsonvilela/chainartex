@@ -14,6 +14,8 @@ import {
   Network,
   Paperclip,
   Plus,
+  Radar,
+  RefreshCw,
   Send,
   Settings,
   ShieldAlert,
@@ -22,6 +24,7 @@ import {
   Trash2,
   Wrench,
   X,
+  Zap,
 } from "lucide-react";
 import InteractiveGraph, { GraphEdgeItem, GraphNodeItem } from "./components/InteractiveGraph";
 import MarkdownMessage from "./components/MarkdownMessage";
@@ -29,7 +32,52 @@ import LLMActivity from "./components/LLMActivity";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "http://127.0.0.1:8090";
 
-type Section = "chat" | "exploration_graph" | "asset_graph" | "findings" | "settings";
+type Section = "chat" | "radar" | "exploration_graph" | "asset_graph" | "findings" | "settings";
+
+type RadarCandidate = {
+  id: string;
+  chain: string;
+  chain_id: number;
+  rpc_url: string;
+  source: string;
+  category: string;
+  name: string;
+  symbol: string;
+  contract_address: string;
+  pool_address?: string;
+  dex_id?: string;
+  liquidity_usd: number;
+  volume_24h_usd: number;
+  fdv_usd?: number;
+  created_at: string;
+  age_minutes: number;
+  code_size_bytes: number;
+  is_proxy: boolean;
+  implementation?: string;
+  verified_source: boolean;
+  risk_score: number;
+  risk_level: string;
+  risk_signals: string[];
+  danger_selectors?: string[];
+  explorer_url: string;
+  dex_url?: string;
+};
+
+type RadarScanResult = {
+  scanned_at: string;
+  duration_ms: number;
+  total_discovered: number;
+  candidates: RadarCandidate[];
+};
+
+type RadarAutoPilotStatus = {
+  enabled: boolean;
+  interval_minutes: number;
+  last_scan_at?: string;
+  last_audited_id?: string;
+  last_target?: string;
+  audited_targets: string[];
+};
 
 type ConfigInfo = {
   llm_provider: string;
@@ -136,6 +184,17 @@ export default function ArtexWeb3Console() {
   const [selectedNode, setSelectedNode] = useState<GraphNodeItem | null>(null);
   const [selectedFindingId, setSelectedFindingId] = useState<string>("");
   const [assetFilter, setAssetFilter] = useState<string>("all");
+
+  // Live EVM Radar State ($1k+ Liquidity New Contracts)
+  const [radarChains, setRadarChains] = useState<string[]>(["base", "arbitrum", "bsc", "ethereum", "optimism", "polygon"]);
+  const [radarMinLiq, setRadarMinLiq] = useState<number>(1000);
+  const [radarMaxAgeHours, setRadarMaxAgeHours] = useState<number>(48);
+  const [radarOnlyHighRisk, setRadarOnlyHighRisk] = useState<boolean>(false);
+  const [radarLoading, setRadarLoading] = useState<boolean>(false);
+  const [radarError, setRadarError] = useState<string>("");
+  const [radarResult, setRadarResult] = useState<RadarScanResult | null>(null);
+  const [radarAutoPilot, setRadarAutoPilot] = useState<RadarAutoPilotStatus | null>(null);
+  const [launchingRadarId, setLaunchingRadarId] = useState<string>("");
 
   const didAutoSelectRef = useRef(false);
   const didChooseLLMProviderRef = useRef(false);
@@ -457,6 +516,98 @@ export default function ArtexWeb3Console() {
     setExpandedTools((prev) => ({ ...prev, [msgId]: !prev[msgId] }));
   }
 
+  function toggleRadarChain(ch: string) {
+    setRadarChains((prev) => (prev.includes(ch) ? (prev.length > 1 ? prev.filter((x) => x !== ch) : prev) : [...prev, ch]));
+  }
+
+  async function runRadarScan() {
+    if (radarLoading) return;
+    setRadarLoading(true);
+    setRadarError("");
+    try {
+      const [scanRes, apRes] = await Promise.all([
+        fetch(`${API_BASE}/api/radar/scan`, {
+          method: "POST",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({
+            chains: radarChains,
+            min_liquidity_usd: radarMinLiq >= 100 ? radarMinLiq : 1000,
+            max_age_hours: radarMaxAgeHours,
+            only_high_risk: radarOnlyHighRisk,
+            limit: 30,
+          }),
+        }),
+        fetch(`${API_BASE}/api/radar/autopilot`, { headers: authHeaders() }),
+      ]);
+      if (!scanRes.ok) {
+        const errBody = await scanRes.json().catch(() => null);
+        throw new Error(errBody?.error || "Falha ao escanear novos contratos EVM.");
+      }
+      const data: RadarScanResult = await scanRes.json();
+      setRadarResult(data);
+      if (apRes.ok) {
+        setRadarAutoPilot(await apRes.json());
+      }
+    } catch (e) {
+      setRadarError(e instanceof Error ? e.message : "Erro ao consultar o Live EVM Radar.");
+    } finally {
+      setRadarLoading(false);
+    }
+  }
+
+  async function toggleRadarAutoPilot(enable: boolean) {
+    try {
+      const res = await fetch(`${API_BASE}/api/radar/autopilot`, {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          enabled: enable,
+          interval_minutes: 5,
+          filter: {
+            chains: radarChains,
+            min_liquidity_usd: radarMinLiq >= 100 ? radarMinLiq : 1000,
+            max_age_hours: radarMaxAgeHours,
+            only_high_risk: true,
+            limit: 25,
+          },
+        }),
+      });
+      if (res.ok) {
+        setRadarAutoPilot(await res.json());
+        await refreshList();
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  async function auditRadarCandidate(cand: RadarCandidate) {
+    if (launchingRadarId) return;
+    setLaunchingRadarId(cand.id);
+    setRadarError("");
+    try {
+      const res = await fetch(`${API_BASE}/api/radar/audit`, {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ candidate: cand, hunt_mode: true }),
+      });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => null);
+        throw new Error(errBody?.error || "Não foi possível iniciar a auditoria do contrato.");
+      }
+      const created: AuditSession = await res.json();
+      didAutoSelectRef.current = true;
+      selectAudit(created.id);
+      setSection("chat");
+      await refreshList();
+      await loadSnapshot(created.id);
+    } catch (e) {
+      setRadarError(e instanceof Error ? e.message : "Falha ao lançar auditoria.");
+    } finally {
+      setLaunchingRadarId("");
+    }
+  }
+
   const findings = useMemo(
     () => (snapshot?.exploration_nodes || []).filter((n) => n.kind === "finding"),
     [snapshot]
@@ -580,6 +731,20 @@ export default function ArtexWeb3Console() {
             <span className="nav-item-left"><MessageSquareCode size={15} /><span>Chat Auto</span></span>
             {snapshot?.session.status === "running" && <span className="nav-badge" style={{ color: "#34d399" }}>live</span>}
           </button>
+          <button
+            className={`nav-item ${section === "radar" ? "active" : ""}`}
+            onClick={() => {
+              setSection("radar");
+              if (!radarResult && !radarLoading) {
+                runRadarScan();
+              }
+            }}
+          >
+            <span className="nav-item-left"><Radar size={15} color="#22d3ee" /><span>Live EVM Radar ($1k+)</span></span>
+            <span className="nav-badge" style={{ color: radarAutoPilot?.enabled ? "#34d399" : "#22d3ee" }}>
+              {radarAutoPilot?.enabled ? "AUTO" : radarResult?.total_discovered || "NEW"}
+            </span>
+          </button>
           <button className={`nav-item ${section === "exploration_graph" ? "active" : ""}`} onClick={() => { setSelectedNode(null); setSection("exploration_graph"); }}>
             <span className="nav-item-left"><GitBranch size={15} /><span>Exploration Graph</span></span>
             <span className="nav-badge">{snapshot?.exploration_nodes.length || 0}</span>
@@ -680,6 +845,7 @@ export default function ArtexWeb3Console() {
             <Layers size={15} color="#34d399" />
             <span>
               {section === "chat" && (snapshot ? snapshot.session.name : "Nova Missão Autônoma")}
+              {section === "radar" && "Live EVM Radar — Contratos Recém-Lançados ($1k+ Liquidez)"}
               {section === "exploration_graph" && "Exploration Graph"}
               {section === "asset_graph" && "Asset Graph & Protocol Coverage"}
               {section === "findings" && "Findings & Proof Ledger"}
@@ -778,6 +944,18 @@ export default function ArtexWeb3Console() {
                         >
                           <Network size={14} color="#f59e0b" />
                           <span>Forense On-Chain: Proxy USDC Mainnet (ZeppelinOS + Heimdall)</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          style={{ justifyContent: "flex-start", padding: "11px 14px", border: "1px solid rgba(34,211,238,0.35)" }}
+                          onClick={() => {
+                            setSection("radar");
+                            runRadarScan();
+                          }}
+                        >
+                          <Radar size={14} color="#22d3ee" />
+                          <span>📡 Abrir Live EVM Radar: Caçar contratos recém-lançados com liquidez ≥ $1.000 USD</span>
                         </button>
                       </div>
                     </div>
@@ -977,6 +1155,307 @@ export default function ArtexWeb3Console() {
                   </>
                 )}
               </aside>
+            </div>
+          </div>
+        )}
+
+        {/* VIEW 1.5: LIVE EVM RADAR ($1K+ LIQUIDITY NEW CONTRACTS) */}
+        {section === "radar" && (
+          <div className="page-body" style={{ overflowY: "auto" }}>
+            <div style={{ maxWidth: 1180, margin: "0 auto", display: "flex", flexDirection: "column", gap: 16 }}>
+              {/* CONTROLS & AUTO-PILOT BANNER */}
+              <div className="panel" style={{ marginBottom: 0 }}>
+                <div className="panel-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <Radar size={15} color="#22d3ee" />
+                    <span>Scanner Multi-Chain de Novos Contratos & Pools (Pré-Triagem de Bytecode On-Chain)</span>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <button
+                      type="button"
+                      className={radarAutoPilot?.enabled ? "btn-primary" : "btn-ghost"}
+                      style={{
+                        borderColor: radarAutoPilot?.enabled ? "#10b981" : "#27272a",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 6,
+                      }}
+                      onClick={() => toggleRadarAutoPilot(!radarAutoPilot?.enabled)}
+                    >
+                      <Zap size={13} color={radarAutoPilot?.enabled ? "#09090b" : "#34d399"} />
+                      <span>
+                        Auto-Pilot Hunter 24/7: {radarAutoPilot?.enabled ? "ATIVO (a cada 5 min)" : "DESLIGADO"}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      disabled={radarLoading}
+                      onClick={runRadarScan}
+                      style={{ display: "flex", alignItems: "center", gap: 6 }}
+                    >
+                      <RefreshCw size={13} className={radarLoading ? "pulse" : ""} />
+                      <span>{radarLoading ? "Escaneando RPCs & Pools..." : "Escanear Agora"}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="panel-body" style={{ display: "grid", gap: 14 }}>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 18, alignItems: "center", justifyContent: "space-between" }}>
+                    <div>
+                      <div className="muted" style={{ fontSize: 11, marginBottom: 6, textTransform: "uppercase" }}>
+                        Redes EVM Monitoradas
+                      </div>
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                        {[
+                          { id: "base", label: "Base" },
+                          { id: "arbitrum", label: "Arbitrum" },
+                          { id: "bsc", label: "BSC" },
+                          { id: "ethereum", label: "Ethereum" },
+                          { id: "optimism", label: "Optimism" },
+                          { id: "polygon", label: "Polygon" },
+                        ].map((net) => {
+                          const active = radarChains.includes(net.id);
+                          return (
+                            <button
+                              key={net.id}
+                              type="button"
+                              className={active ? "pill pill-green" : "pill pill-zinc"}
+                              style={{ cursor: "pointer", padding: "5px 10px", fontSize: 11.5 }}
+                              onClick={() => toggleRadarChain(net.id)}
+                            >
+                              {active ? "✓ " : ""}{net.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "flex-end" }}>
+                      <div>
+                        <div className="muted" style={{ fontSize: 11, marginBottom: 4 }}>Liquidez Mínima (USD)</div>
+                        <select
+                          style={{ width: 155 }}
+                          value={radarMinLiq}
+                          onChange={(e) => setRadarMinLiq(Number(e.target.value))}
+                        >
+                          <option value={1000}>≥ $1,000 USD</option>
+                          <option value={2500}>≥ $2,500 USD</option>
+                          <option value={5000}>≥ $5,000 USD</option>
+                          <option value={10000}>≥ $10,000 USD</option>
+                          <option value={25000}>≥ $25,000 USD</option>
+                          <option value={50000}>≥ $50,000 USD</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <div className="muted" style={{ fontSize: 11, marginBottom: 4 }}>Janela de Lançamento</div>
+                        <select
+                          style={{ width: 145 }}
+                          value={radarMaxAgeHours}
+                          onChange={(e) => setRadarMaxAgeHours(Number(e.target.value))}
+                        >
+                          <option value={6}>Últimas 6 horas</option>
+                          <option value={24}>Últimas 24 horas</option>
+                          <option value={48}>Últimas 48 horas</option>
+                          <option value={72}>Últimas 72 horas</option>
+                          <option value={168}>Últimos 7 dias</option>
+                        </select>
+                      </div>
+
+                      <label style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12.5, paddingBottom: 6, cursor: "pointer" }}>
+                        <input
+                          type="checkbox"
+                          style={{ width: "auto" }}
+                          checked={radarOnlyHighRisk}
+                          onChange={(e) => setRadarOnlyHighRisk(e.target.checked)}
+                        />
+                        <span>Apenas Contratos com Sinais de Risco Alto/Crítico (Score ≥ 45)</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  {radarAutoPilot?.enabled && (
+                    <div
+                      style={{
+                        padding: "9px 12px",
+                        borderRadius: 8,
+                        background: "rgba(16,185,129,0.08)",
+                        border: "1px solid rgba(16,185,129,0.35)",
+                        fontSize: 12,
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: 8,
+                      }}
+                    >
+                      <span>
+                        <strong style={{ color: "#34d399" }}>Auto-Pilot Ativo:</strong> O ChainArtex varre as redes selecionadas a cada 5 minutos e inicia automaticamente auditorias profundas com Anvil Fork nos contratos recém-lançados de maior risco.
+                      </span>
+                      {radarAutoPilot.last_target && (
+                        <span className="mono muted">Último alvo: {radarAutoPilot.last_target}</span>
+                      )}
+                    </div>
+                  )}
+
+                  {radarError && (
+                    <div className="delete-mission-error" role="alert">
+                      {radarError}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* CANDIDATE FEED */}
+              <div className="panel" style={{ marginBottom: 0 }}>
+                <div className="panel-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span>
+                    Contratos Descobertos ({radarResult?.candidates?.length || 0})
+                  </span>
+                  {radarResult && (
+                    <span className="mono muted" style={{ fontSize: 11 }}>
+                      Varredura RPC + Bytecode concluída em {(radarResult.duration_ms / 1000).toFixed(1)}s
+                    </span>
+                  )}
+                </div>
+                <div className="panel-body" style={{ padding: 12 }}>
+                  {radarLoading && !radarResult ? (
+                    <div className="muted" style={{ padding: 28, textAlign: "center" }}>
+                      Consultando GeckoTerminal + DexScreener e inspecionando bytecode on-chain via RPC nas redes selecionadas...
+                    </div>
+                  ) : !radarResult || radarResult.candidates.length === 0 ? (
+                    <div className="muted" style={{ padding: 28, textAlign: "center" }}>
+                      Nenhum contrato recém-lançado encontrado com esses filtros. Clique em <strong>Escanear Agora</strong> ou amplie a janela de lançamento.
+                    </div>
+                  ) : (
+                    <div style={{ display: "grid", gap: 10 }}>
+                      {radarResult.candidates.map((c) => {
+                        const sevClass =
+                          c.risk_level === "critical"
+                            ? "sev-critical"
+                            : c.risk_level === "high"
+                            ? "sev-high"
+                            : c.risk_level === "medium"
+                            ? "sev-medium"
+                            : "pill-zinc";
+                        const ageLabel =
+                          c.age_minutes < 60
+                            ? `${c.age_minutes}m atrás`
+                            : `${(c.age_minutes / 60).toFixed(1)}h atrás`;
+                        return (
+                          <div
+                            key={c.id}
+                            style={{
+                              padding: "13px 15px",
+                              borderRadius: 9,
+                              background: "#121217",
+                              border: `1px solid ${
+                                c.risk_level === "critical"
+                                  ? "rgba(239,68,68,0.45)"
+                                  : c.risk_level === "high"
+                                  ? "rgba(249,115,22,0.4)"
+                                  : "#23232a"
+                              }`,
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: 9,
+                            }}
+                          >
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+                              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                                <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
+                                  <span className={`pill ${sevClass}`}>
+                                    RISK {c.risk_score}/100 ({c.risk_level.toUpperCase()})
+                                  </span>
+                                  <span className="pill pill-cyan">{c.chain.toUpperCase()}</span>
+                                  <strong style={{ fontSize: 14.5, color: "#f4f4f5" }}>{c.name}</strong>
+                                  <span className="pill pill-green" style={{ fontSize: 11.5 }}>
+                                    Liquidez: ${c.liquidity_usd.toLocaleString()} USD
+                                  </span>
+                                  {c.volume_24h_usd > 0 && (
+                                    <span className="pill pill-zinc">
+                                      Vol 24h: ${c.volume_24h_usd.toLocaleString()}
+                                    </span>
+                                  )}
+                                  <span className="pill pill-zinc">{ageLabel}</span>
+                                  <span className="pill pill-zinc">{c.code_size_bytes.toLocaleString()} bytes</span>
+                                  {c.is_proxy && <span className="pill sev-high">EIP-1967 PROXY</span>}
+                                </div>
+
+                                <div className="mono muted" style={{ fontSize: 11.5, display: "flex", gap: 14, flexWrap: "wrap", marginTop: 2 }}>
+                                  <span>
+                                    Contrato:{" "}
+                                    <a href={c.explorer_url} target="_blank" rel="noreferrer" style={{ color: "#38bdf8", textDecoration: "underline" }}>
+                                      {c.contract_address}
+                                    </a>
+                                  </span>
+                                  {c.pool_address && (
+                                    <span>
+                                      Pool ({c.dex_id || "DEX"}):{" "}
+                                      <a href={c.dex_url || c.explorer_url} target="_blank" rel="noreferrer" style={{ color: "#a1a1aa", textDecoration: "underline" }}>
+                                        {c.pool_address}
+                                      </a>
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <button
+                                type="button"
+                                className="btn-primary"
+                                disabled={launchingRadarId === c.id}
+                                onClick={() => auditRadarCandidate(c)}
+                                style={{ flexShrink: 0, padding: "8px 13px" }}
+                              >
+                                <Zap size={13} />
+                                <span>
+                                  {launchingRadarId === c.id ? "Iniciando Fork..." : "⚡ Auditar com Anvil Fork"}
+                                </span>
+                              </button>
+                            </div>
+
+                            {/* RISK SIGNALS & SELECTORS */}
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                              {(c.risk_signals || []).map((sig, i) => (
+                                <span
+                                  key={i}
+                                  style={{
+                                    fontSize: 11,
+                                    padding: "3px 8px",
+                                    borderRadius: 5,
+                                    background: "#1a1a22",
+                                    border: "1px solid #2b2b36",
+                                    color: "#e4e4e7",
+                                  }}
+                                >
+                                  ⚠️ {sig}
+                                </span>
+                              ))}
+                              {(c.danger_selectors || []).slice(0, 6).map((sel, i) => (
+                                <span
+                                  key={`sel-${i}`}
+                                  className="mono"
+                                  style={{
+                                    fontSize: 10.5,
+                                    padding: "3px 7px",
+                                    borderRadius: 5,
+                                    background: "rgba(244,63,94,0.1)",
+                                    border: "1px solid rgba(244,63,94,0.3)",
+                                    color: "#fda4af",
+                                  }}
+                                >
+                                  fn: {sel}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
           </div>
         )}

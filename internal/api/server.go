@@ -61,6 +61,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/audits/{id}/continue", s.handleContinueAudit)
 	s.mux.HandleFunc("GET /api/audits/{id}/report", s.handleReportAudit)
 	s.mux.HandleFunc("GET /api/audits/{id}/invariants", s.handleInvariantsAudit)
+	s.mux.HandleFunc("GET /api/radar/scan", s.handleRadarScan)
+	s.mux.HandleFunc("POST /api/radar/scan", s.handleRadarScan)
+	s.mux.HandleFunc("POST /api/radar/audit", s.handleRadarAudit)
+	s.mux.HandleFunc("GET /api/radar/autopilot", s.handleRadarAutoPilot)
+	s.mux.HandleFunc("POST /api/radar/autopilot", s.handleRadarAutoPilot)
 }
 
 func diskFreeMB(path string) int64 {
