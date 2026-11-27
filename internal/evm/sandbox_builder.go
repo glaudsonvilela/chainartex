@@ -1,0 +1,311 @@
+package evm
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+)
+
+type SandboxExecOptions struct {
+	RepoDir       string
+	FoundryBinDir string
+	TestName      string
+	SolidityCode  string
+	Mode          string // unit | fuzz_stateful | anvil_fork
+	FuzzRuns      int
+	ForkURL       string
+	ForkBlock     int64
+}
+
+type SandboxExecResult struct {
+	Compiled      bool   `json:"compiled"`
+	Passed        bool   `json:"passed"`
+	Mode          string `json:"mode"`
+	IsolationMode string `json:"isolation_mode"`
+	SrcDir        string `json:"src_dir"`
+	DurationMs    int64  `json:"duration_ms"`
+	Output        string `json:"output"`
+}
+
+// sandboxTempRoot prefers CHAINARTEX_TMPDIR or os.TempDir() so custom volume mounts are respected.
+func sandboxTempRoot() string {
+	if custom := strings.TrimSpace(os.Getenv("CHAINARTEX_TMPDIR")); custom != "" {
+		if err := os.MkdirAll(custom, 0755); err == nil {
+			return custom
+		}
+	}
+	return os.TempDir()
+}
+
+// buildSanitizedSandboxEnv strips all host secrets/API keys and passes only minimal required variables.
+func buildSanitizedSandboxEnv(mode string, tmpRoot string) []string {
+	pathVal := os.Getenv("PATH")
+	if pathVal == "" {
+		pathVal = "/usr/local/bin:/usr/bin:/bin"
+	}
+	homeVal := os.Getenv("HOME")
+	if homeVal == "" {
+		homeVal = tmpRoot
+	}
+	env := []string{
+		"PATH=" + pathVal,
+		"HOME=" + homeVal,
+		"TMPDIR=" + tmpRoot,
+		"LANG=C.UTF-8",
+		"NO_COLOR=1",
+	}
+	if mode != "anvil_fork" {
+		env = append(env, "FOUNDRY_OFFLINE=true")
+	}
+	return env
+}
+
+// RunAdversarialSandbox stages an isolated temp copy of ANY Solidity repo (Foundry OR Hardhat/contracts),
+// auto-generates foundry.toml + remappings.txt (including vendored dependencies), and runs unit, stateful fuzz, or local fork tests
+// inside an OS-isolated boundary (`unshare --user --net` + `prlimit` + sanitized env + process group kill).
+func RunAdversarialSandbox(ctx context.Context, opts SandboxExecOptions) SandboxExecResult {
+	res := SandboxExecResult{Mode: opts.Mode}
+	if res.Mode == "" {
+		res.Mode = "unit"
+	}
+
+	forgeBin := "forge"
+	if opts.FoundryBinDir != "" {
+		cand := filepath.Join(opts.FoundryBinDir, "forge")
+		if _, err := os.Stat(cand); err == nil {
+			forgeBin = cand
+		}
+	}
+	if _, err := exec.LookPath(forgeBin); err != nil {
+		res.Output = "forge binary not found"
+		return res
+	}
+
+	tmpRoot := sandboxTempRoot()
+	sandboxDir, err := os.MkdirTemp(tmpRoot, "chainartex-sbx-*")
+	if err != nil {
+		res.Output = "failed to create temp sandbox: " + err.Error()
+		return res
+	}
+	defer os.RemoveAll(sandboxDir)
+
+	if err := stageRepoPreserveDependencies(opts.RepoDir, sandboxDir); err != nil {
+		res.Output = "failed to stage repository: " + err.Error()
+		return res
+	}
+
+	// Auto-detect source root: Hardhat (`contracts/`) vs Foundry (`src/`)
+	srcDir := "src"
+	if _, err := os.Stat(filepath.Join(sandboxDir, "contracts")); err == nil {
+		if _, err2 := os.Stat(filepath.Join(sandboxDir, "src")); err2 != nil {
+			srcDir = "contracts"
+		}
+	}
+	res.SrcDir = srcDir
+
+	// Preserve existing repo remappings.txt and only append missing auto-detected remappings!
+	remapPath := filepath.Join(sandboxDir, "remappings.txt")
+	var mergedRemaps []string
+	seenPrefix := map[string]bool{}
+	if existingBytes, err := os.ReadFile(remapPath); err == nil {
+		for _, line := range strings.Split(string(existingBytes), "\n") {
+			t := strings.TrimSpace(line)
+			if t == "" {
+				continue
+			}
+			mergedRemaps = append(mergedRemaps, t)
+			if eq := strings.Index(t, "="); eq > 0 {
+				seenPrefix[t[:eq+1]] = true
+			}
+		}
+	}
+	for _, r := range detectAutoRemappings(sandboxDir, srcDir) {
+		if eq := strings.Index(r, "="); eq > 0 && seenPrefix[r[:eq+1]] {
+			continue
+		}
+		mergedRemaps = append(mergedRemaps, r)
+	}
+	if len(mergedRemaps) > 0 {
+		_ = os.WriteFile(remapPath, []byte(strings.Join(mergedRemaps, "\n")+"\n"), 0644)
+	}
+
+	// Always ensure foundry.toml supports multi-version Solidity auto-detection and the detected srcDir
+	if _, err := os.Stat(filepath.Join(sandboxDir, "foundry.toml")); err != nil {
+		toml := fmt.Sprintf(`[profile.default]
+src = "%s"
+out = "out"
+libs = ["lib", "node_modules"]
+test = "test_chainartex"
+auto_detect_solc = true
+optimizer = true
+optimizer_runs = 200
+via_ir = false
+
+[fuzz]
+runs = 256
+
+[invariant]
+runs = 64
+depth = 15
+`, srcDir)
+		_ = os.WriteFile(filepath.Join(sandboxDir, "foundry.toml"), []byte(toml), 0644)
+	}
+
+	testBaseDir := "test_chainartex"
+	if _, err := os.Stat(filepath.Join(opts.RepoDir, "foundry.toml")); err == nil {
+		testBaseDir = filepath.Join("test", "chainartex")
+	}
+
+	relTest := filepath.Join(testBaseDir, opts.TestName+".t.sol")
+	absTest := filepath.Join(sandboxDir, relTest)
+	_ = os.MkdirAll(filepath.Dir(absTest), 0755)
+	if err := os.WriteFile(absTest, []byte(opts.SolidityCode), 0644); err != nil {
+		res.Output = err.Error()
+		return res
+	}
+
+	forgeArgs := []string{"test", "--match-path", relTest, "-vvvv"}
+	switch res.Mode {
+	case "fuzz_stateful":
+		runs := opts.FuzzRuns
+		if runs <= 0 || runs > 2000 {
+			runs = 512
+		}
+		forgeArgs = append(forgeArgs, "--fuzz-runs", fmt.Sprintf("%d", runs))
+	case "anvil_fork":
+		if strings.TrimSpace(opts.ForkURL) == "" {
+			res.Output = "anvil_fork mode requires fork_url"
+			return res
+		}
+		forgeArgs = append(forgeArgs, "--fork-url", opts.ForkURL)
+		if opts.ForkBlock > 0 {
+			forgeArgs = append(forgeArgs, "--fork-block-number", fmt.Sprintf("%d", opts.ForkBlock))
+		}
+	}
+
+	// Only compile the specific test + its imports (speeds up 200-contract repos like Vesper by 20x!)
+	forgeArgs = append(forgeArgs, "--no-match-contract", "__NeverMatch__")
+
+	env := buildSanitizedSandboxEnv(res.Mode, tmpRoot)
+	bin, fullArgs, isoMode := wrapWithOSIsolation(forgeBin, forgeArgs, res.Mode)
+	res.IsolationMode = isoMode
+
+	runCtx, cancel := context.WithTimeout(ctx, 120*time.Second)
+	defer cancel()
+
+	start := time.Now()
+	outStr, err := executeIsolatedCommand(runCtx, sandboxDir, env, bin, fullArgs)
+	// Fallback if unshare fails due to kernel/container policy on a host
+	if err != nil && strings.HasPrefix(isoMode, "unshare") && (strings.Contains(outStr, "unshare:") || strings.Contains(outStr, "Operation not permitted")) {
+		res.IsolationMode = "sanitized-env+pgid"
+		outStr, err = executeIsolatedCommand(runCtx, sandboxDir, env, forgeBin, forgeArgs)
+	}
+	res.DurationMs = time.Since(start).Milliseconds()
+	res.Compiled = !strings.Contains(outStr, "Compiler run failed") && !strings.Contains(outStr, "Error (") && !strings.Contains(outStr, "No files changed, compilation skipped") || strings.Contains(outStr, "[PASS]") || strings.Contains(outStr, "[FAIL")
+	res.Passed = err == nil && strings.Contains(outStr, "[PASS]")
+	res.Output = truncate(outStr, 6000)
+	return res
+}
+
+func wrapWithOSIsolation(forgeBin string, forgeArgs []string, mode string) (string, []string, string) {
+	unsharePath, errUnshare := exec.LookPath("unshare")
+	prlimitPath, errPrlimit := exec.LookPath("prlimit")
+
+	if mode != "anvil_fork" && errUnshare == nil && errPrlimit == nil {
+		args := []string{
+			"--user", "--net",
+			prlimitPath, "--cpu=90", "--nofile=512", "--",
+			forgeBin,
+		}
+		args = append(args, forgeArgs...)
+		return unsharePath, args, "unshare-user-net+prlimit+sanitized-env"
+	}
+	if errPrlimit == nil {
+		args := []string{"--cpu=90", "--nofile=512", "--", forgeBin}
+		args = append(args, forgeArgs...)
+		return prlimitPath, args, "prlimit+sanitized-env"
+	}
+	return forgeBin, forgeArgs, "sanitized-env+pgid"
+}
+
+func executeIsolatedCommand(ctx context.Context, dir string, env []string, bin string, args []string) (string, error) {
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Dir = dir
+	cmd.Env = env
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		if cmd.Process != nil {
+			return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+		return nil
+	}
+
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	err := cmd.Run()
+	return out.String(), err
+}
+
+func detectAutoRemappings(sandboxDir, srcDir string) []string {
+	var remaps []string
+	addIfExists := func(prefix, relTarget string) {
+		if _, err := os.Stat(filepath.Join(sandboxDir, relTarget)); err == nil {
+			remaps = append(remaps, fmt.Sprintf("%s=%s/", prefix, strings.TrimRight(relTarget, "/")))
+		}
+	}
+
+	addIfExists("@openzeppelin/contracts/", "node_modules/@openzeppelin/contracts")
+	addIfExists("@openzeppelin/contracts-upgradeable/", "node_modules/@openzeppelin/contracts-upgradeable")
+	addIfExists("@openzeppelin/", "contracts/dependencies/openzeppelin")
+	addIfExists("@uniswap/", "node_modules/@uniswap")
+	addIfExists("@aave/", "node_modules/@aave")
+	addIfExists("@chainlink/", "node_modules/@chainlink")
+	addIfExists("forge-std/", "lib/forge-std/src")
+	addIfExists("contracts/", "contracts")
+	addIfExists("src/", "src")
+	_ = srcDir
+	return remaps
+}
+
+// stageRepoPreserveDependencies copies Solidity files + vendored dependencies (skipping only heavy non-Solidity folders & .git).
+func stageRepoPreserveDependencies(src, dst string) error {
+	skip := map[string]bool{".git": true, "out": true, "cache": true, "artifacts": true, "releases": true, "deployments": true}
+	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil || rel == "." {
+			return err
+		}
+		if d.IsDir() {
+			if skip[d.Name()] {
+				return filepath.SkipDir
+			}
+			// Symlink node_modules and top-level lib/ instead of copying thousands of dependency files
+			if d.Name() == "node_modules" || rel == "lib" {
+				_ = os.Symlink(path, filepath.Join(dst, rel))
+				return filepath.SkipDir
+			}
+			return os.MkdirAll(filepath.Join(dst, rel), 0755)
+		}
+		// Copy .sol, foundry.toml, remappings.txt, package.json
+		ext := strings.ToLower(filepath.Ext(d.Name()))
+		if ext != ".sol" && d.Name() != "foundry.toml" && d.Name() != "remappings.txt" {
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(dst, rel), b, 0644)
+	})
+}

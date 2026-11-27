@@ -1,0 +1,41 @@
+# Binaries & build artifacts
+bin/
+dist/
+*.exe
+*.out
+*.test
+
+# Databases & runtime state
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+workspaces/
+backups/
+releases/
+.chainartex/
+
+# Environment & credentials
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# Web frontend build & dependencies
+web/node_modules/
+web/.next/
+web/.next-production/
+web/out/
+web-runtime/
+
+# Foundry example build caches
+examples/*/out/
+examples/*/cache/
+
+# Logs & temporary files
+*.log
+tmp/
+.DS_Store

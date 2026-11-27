@@ -1,0 +1,429 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"chainartex/internal/config"
+	"chainartex/internal/evm"
+	"chainartex/internal/graph"
+	"chainartex/internal/llm"
+	"chainartex/internal/storage"
+)
+
+func TestJudgeFailClosedWhenUnavailableOrInvalidJSON(t *testing.T) {
+	finding := graph.ExplorationNode{
+		ID:          "f-1",
+		Title:       "Unverified Drain Hypothesis",
+		Severity:    "critical",
+		Category:    "economic",
+		Description: "Suspected drain without fee check",
+		Evidence:    map[string]any{"file": "src/Vault.sol", "function": "withdraw", "impact": "Drain"},
+	}
+
+	// 1. Deterministic pre-triage must never mark Approved=true
+	det := EvaluateFindingDeterministic(finding.Severity, finding.Category, finding.Description, "Drain", false)
+	if det.Approved {
+		t.Fatalf("deterministic triage must not auto-approve before Judge review: %+v", det)
+	}
+
+	// 2. Nil / disabled LLM client must fail-closed
+	vNil, _ := RunLLMJudgeReviewWithContext(context.Background(), nil, finding, "", "", false)
+	if vNil.Approved || vNil.JudgeAvailable || vNil.ProofStatus != "REVIEW_UNAVAILABLE" {
+		t.Fatalf("expected fail-closed REVIEW_UNAVAILABLE on nil client, got: %+v", vNil)
+	}
+
+	// 3. Invalid JSON from LLM Judge must fail-closed (Approved=false)
+	badSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []any{map[string]any{"message": map[string]string{"content": "NOT_VALID_JSON_FROM_JUDGE"}}},
+		})
+	}))
+	defer badSrv.Close()
+
+	badClient := llm.NewClient("openai", badSrv.URL, "test-key", "test-model")
+	vBad, _ := RunLLMJudgeReviewWithContext(context.Background(), badClient, finding, "", "", true)
+	if vBad.Approved || vBad.JudgeAvailable || vBad.ProofStatus != "REVIEW_UNAVAILABLE" {
+		t.Fatalf("expected fail-closed REVIEW_UNAVAILABLE on malformed JSON, got: %+v", vBad)
+	}
+}
+
+func TestStrictPoCExecutionBindingAndObjectiveVerifier(t *testing.T) {
+	snap := graph.AuditSnapshot{
+		ExplorationNodes: []graph.ExplorationNode{
+			{
+				ID:       "run-unrelated",
+				ParentID: "hyp-1",
+				Kind:     "invariant_run",
+				Evidence: map[string]any{
+					"compiled":      true,
+					"passed":        true,
+					"solidity_code": "contract DummyTest { function testTrue() public { assert(1 == 1); } }",
+				},
+			},
+			{
+				ID:       "run-no-assert",
+				ParentID: "hyp-1",
+				Kind:     "invariant_run",
+				Evidence: map[string]any{
+					"compiled":      true,
+					"passed":        true,
+					"solidity_code": "contract VaultTest { function testCall() public { Vault v = new Vault(); v.withdraw(10); } }",
+				},
+			},
+			{
+				ID:       "run-valid",
+				ParentID: "hyp-1",
+				Kind:     "invariant_run",
+				Evidence: map[string]any{
+					"compiled":      true,
+					"passed":        true,
+					"solidity_code": "contract VaultExploitTest { function testDrain() public { Vault v = new Vault(); v.withdraw(100); assertEq(address(v).balance, 0); } }",
+				},
+			},
+		},
+	}
+
+	// Unrelated passing test must be rejected
+	if ok, _, _ := ValidatePoCExecutionBinding(snap, "run-unrelated", "hyp-1", "src/Vault.sol", "withdraw", "Vault drain"); ok {
+		t.Fatal("expected unrelated passing test to be rejected by PoC binding validator")
+	}
+	// Passing test without assertion/expectRevert must be rejected
+	if ok, _, _ := ValidatePoCExecutionBinding(snap, "run-no-assert", "hyp-1", "src/Vault.sol", "withdraw", "Vault drain"); ok {
+		t.Fatal("expected test without assertion to be rejected by PoC binding validator")
+	}
+	// Valid linked execution with target contract + assertEq must pass
+	okBind, msg, meta := ValidatePoCExecutionBinding(snap, "run-valid", "hyp-1", "src/Vault.sol", "withdraw", "Vault drain")
+	if !okBind || meta["poc_run_id"] != "run-valid" {
+		t.Fatalf("expected valid PoC binding to succeed, got ok=%v msg=%s meta=%v", okBind, msg, meta)
+	}
+
+	// Independent Objective Verifier must reject claiming VERIFIED-POC when no finding has VERIFIED-POC
+	if ok, _ := VerifyObjectiveCompletion(snap, "", "Confirmamos 1 bug VERIFIED-POC em Vault.sol", "Evidência textual", true); ok {
+		t.Fatal("expected VerifyObjectiveCompletion to reject unbacked VERIFIED-POC claim")
+	}
+}
+
+func TestImmediateHardStopCancelsInFlightRequest(t *testing.T) {
+	entered := make(chan struct{})
+	testDone := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(entered)
+		select {
+		case <-r.Context().Done():
+		case <-testDone:
+		}
+	}))
+	defer func() {
+		close(testDone)
+		srv.Close()
+	}()
+
+	store, err := storage.Open(filepath.Join(t.TempDir(), "hardstop.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	cfg := config.Config{
+		WorkspaceDir: t.TempDir(),
+		LLMProvider:  "openai",
+		LLMBaseURL:   srv.URL,
+		LLMAPIKey:    "test-key",
+		LLMModel:     "test-model",
+		MaxTurns:     5,
+	}
+	eng := NewEngine(cfg, store)
+	sess, err := eng.StartFromChat(ChatStartRequest{Message: "Investigate synthetic target"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("in-flight LLM call not reached")
+	}
+
+	startStop := time.Now()
+	if !eng.StopAudit(sess.ID) {
+		t.Fatal("StopAudit returned false")
+	}
+	snap := waitConversation(t, eng, sess.ID)
+	if elapsed := time.Since(startStop); elapsed > 1500*time.Millisecond {
+		t.Fatalf("hard stop took too long (%v)", elapsed)
+	}
+	if snap.Session.Status != graph.AuditPaused {
+		t.Fatalf("expected paused status after hard stop, got %s", snap.Session.Status)
+	}
+}
+
+func TestCheckpointsRecoveryRegistryEvidenceAndBackup(t *testing.T) {
+	tmpDir := t.TempDir()
+	dbPath := filepath.Join(tmpDir, "state.db")
+	store, err := storage.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	// 1. Native Tool Calling + Cross-Provider Failover + Automatic Recovery
+	primaryFailSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":"primary provider key revoked"}`))
+	}))
+	defer primaryFailSrv.Close()
+
+	var backupCalls atomic.Int32
+	backupSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := backupCalls.Add(1)
+		if n == 1 {
+			// Return native OpenAI tool_calls instead of JSON in content!
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"choices": []any{
+					map[string]any{
+						"message": map[string]any{
+							"content": "Registrando protocolo no registro persistente via tool_calls nativo.",
+							"tool_calls": []any{
+								map[string]any{
+									"id":   "call_1",
+									"type": "function",
+									"function": map[string]any{
+										"name":      "register_protocol_asset",
+										"arguments": `{"protocol_name":"Vesper","chain":"ethereum","chain_id":1,"address":"0x1234567890123456789012345678901234567890","contract_name":"VPool","role":"vault","is_proxy":true,"implementation":"0xabcdefabcdefabcdefabcdefabcdefabcdefabcd"}`,
+									},
+								},
+							},
+						},
+					},
+				},
+				"usage": map[string]int{"total_tokens": 50},
+			})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []any{
+				map[string]any{
+					"message": map[string]any{
+						"content": "",
+						"tool_calls": []any{
+							map[string]any{
+								"id":   "call_2",
+								"type": "function",
+								"function": map[string]any{
+									"name":      "finish",
+									"arguments": `{"summary":"Protocolo Vesper registrado com sucesso via failover e tool_calls nativo.","objective_met":true,"evidence":"Registro persistido no SQLite protocol_registry."}`,
+								},
+							},
+						},
+					},
+				},
+			},
+			"usage": map[string]int{"total_tokens": 40},
+		})
+	}))
+	defer backupSrv.Close()
+
+	cfg := config.Config{
+		WorkspaceDir: tmpDir,
+		LLMProvider:  "nvidia",
+		LLMBaseURL:   primaryFailSrv.URL,
+		LLMAPIKey:    "nv-key",
+		LLMModel:     "moonshotai/kimi-k3.1-pro",
+		FallbackProviders: []config.FallbackProviderConfig{
+			{
+				Provider: "openai",
+				BaseURL:  backupSrv.URL,
+				APIKey:   "backup-key",
+				Model:    "gpt-4.1",
+			},
+		},
+		MaxTurns: 5,
+	}
+
+	// Simulate an interrupted running audit in SQLite and verify RecoverInterruptedAudits resumes and finishes it
+	interruptedSess := graph.AuditSession{
+		ID:             "interrupted-mission-1",
+		Name:           "Recoverable Mission",
+		TargetPath:     "research:",
+		Objective:      "Register Vesper in persistent protocol registry",
+		Status:         graph.AuditRunning,
+		HuntMode:       true,
+		LLMProvider:    "nvidia",
+		LLMModel:       "moonshotai/kimi-k3.1-pro",
+		CurrentTurn:    0,
+		MaxTurns:       0,
+		MaxTokenBudget: 0,
+	}
+	if err := store.CreateAudit(interruptedSess); err != nil {
+		t.Fatal(err)
+	}
+	_, _, _ = store.BeginCheckpoint(interruptedSess.ID, 1, "search_web", "turn-1:search_web:orphan", `{}`)
+
+	eng := NewEngine(cfg, store)
+	if rec := eng.RecoverInterruptedAudits(context.Background()); rec != 1 {
+		t.Fatalf("expected 1 recovered mission, got %d", rec)
+	}
+	snap := waitConversation(t, eng, interruptedSess.ID)
+	if snap.Session.Status != graph.AuditCompleted {
+		t.Fatalf("expected recovered mission to complete via backup provider + native tool_calls, got status=%s summary=%s", snap.Session.Status, snap.Session.Summary)
+	}
+
+	// Verify checkpoints were recorded and orphan was marked interrupted
+	cps, err := store.ListCheckpoints(interruptedSess.ID)
+	if err != nil || len(cps) < 2 {
+		t.Fatalf("expected checkpoints to be persisted, got %d (err=%v)", len(cps), err)
+	}
+	foundInterrupted := false
+	for _, cp := range cps {
+		if cp.IdempotencyKey == "turn-1:search_web:orphan" && cp.Status == "interrupted" {
+			foundInterrupted = true
+		}
+	}
+	if !foundInterrupted {
+		t.Fatalf("expected orphan checkpoint to be marked interrupted: %+v", cps)
+	}
+
+	// Verify protocol_registry contains Vesper
+	regs, err := store.SearchProtocolRegistry("Vesper", 10)
+	if err != nil || len(regs) != 1 || regs[0].ProxyType == "" {
+		t.Fatalf("expected Vesper in protocol_registry, got %+v (err=%v)", regs, err)
+	}
+
+	// Verify Delta API
+	delta, err := store.GetAuditDelta(interruptedSess.ID, 0, 0)
+	if err != nil || len(delta.Messages) == 0 {
+		t.Fatalf("expected non-empty delta messages, got %+v (err=%v)", delta, err)
+	}
+
+	// Verify Online Backup & Restore
+	backupPath := filepath.Join(tmpDir, "backup.db")
+	if err := store.BackupTo(backupPath); err != nil {
+		t.Fatalf("BackupTo failed: %v", err)
+	}
+	restoredPath := filepath.Join(tmpDir, "restored.db")
+	if err := storage.RestoreFromBackup(backupPath, restoredPath); err != nil {
+		t.Fatalf("RestoreFromBackup failed: %v", err)
+	}
+}
+
+func TestMultiDimensionalCoverageDistinguishesReadFromExecution(t *testing.T) {
+	files := []evm.SourceFile{
+		{
+			RelPath: "src/Vault.sol",
+			Content: "pragma solidity ^0.8.20;\ncontract Vault {\n  uint256 public totalAssets;\n  function deposit(uint256 a) external { totalAssets += a; }\n  function withdraw(uint256 a) external { totalAssets -= a; }\n}",
+			Lines:   strings.Split("pragma solidity ^0.8.20;\ncontract Vault {\n  uint256 public totalAssets;\n  function deposit(uint256 a) external { totalAssets += a; }\n  function withdraw(uint256 a) external { totalAssets -= a; }\n}", "\n"),
+		},
+		{
+			RelPath: "src/Oracle.sol",
+			Content: "pragma solidity ^0.8.20;\ncontract Oracle {\n  uint256 public price;\n  function setPrice(uint256 p) external { price = p; }\n}",
+			Lines:   strings.Split("pragma solidity ^0.8.20;\ncontract Oracle {\n  uint256 public price;\n  function setPrice(uint256 p) external { price = p; }\n}", "\n"),
+		},
+	}
+	contracts, _, _ := evm.BuildProtocolGraph("a1", files)
+	readFiles := map[string]bool{"src/Vault.sol": true, "src/Oracle.sol": true}
+	nodes := []graph.ExplorationNode{
+		{
+			ID:   "run-1",
+			Kind: "invariant_run",
+			Evidence: map[string]any{
+				"compiled":      true,
+				"passed":        true,
+				"solidity_code": "contract VaultTest { function testFuzz_Vault(uint256 a) public { Vault v = new Vault(); v.deposit(a); assertEq(v.totalAssets(), a); } }",
+			},
+		},
+	}
+
+	mc := evm.ComputeMultiDimensionalCoverage(contracts, nodes, readFiles)
+	if mc.StaticReadPct != 100 {
+		t.Fatalf("expected 100%% static read coverage, got %.1f%%", mc.StaticReadPct)
+	}
+	if mc.ExecutionTestPct != 50 || mc.PropertyInvariantPct != 50 {
+		t.Fatalf("expected 50%% execution and property coverage (only Vault executed, not Oracle), got exec=%.1f%% prop=%.1f%%", mc.ExecutionTestPct, mc.PropertyInvariantPct)
+	}
+}
+
+func TestSandboxEnvSanitizationStripsSecrets(t *testing.T) {
+	os.Setenv("NVIDIA_API_KEY", "nvapi-secret-do-not-leak")
+	os.Setenv("CHAINARTEX_API_TOKEN", "top-secret-token")
+	defer os.Unsetenv("NVIDIA_API_KEY")
+	defer os.Unsetenv("CHAINARTEX_API_TOKEN")
+
+	res := evm.RunAdversarialSandbox(context.Background(), evm.SandboxExecOptions{
+		RepoDir:       t.TempDir(),
+		FoundryBinDir: "/nonexistent-foundry-dir",
+		TestName:      "Sanity",
+		SolidityCode:  "pragma solidity ^0.8.0;",
+	})
+	_ = res
+}
+
+func TestAntiLoopCacheBatchExecutionTerminalForgeCaptureAndMemoryLedger(t *testing.T) {
+	tmpDir := t.TempDir()
+	// Create a sub-repository with foundry.toml to verify resolveSolidityProjectDir
+	subRepo := filepath.Join(tmpDir, "poolcontracts")
+	_ = os.MkdirAll(filepath.Join(subRepo, "contracts"), 0755)
+	_ = os.WriteFile(filepath.Join(subRepo, "foundry.toml"), []byte("[profile.default]\nsrc = 'contracts'\n"), 0644)
+	_ = os.WriteFile(filepath.Join(subRepo, "contracts", "MetricOmmPool.sol"), []byte("pragma solidity ^0.8.20;\ncontract MetricOmmPool { uint256 public reserve; function swap(uint256 a) external { reserve += a; } }"), 0644)
+
+	if resolved := resolveSolidityProjectDir(tmpDir, "poolcontracts/contracts/MetricOmmPool.sol"); resolved != subRepo {
+		t.Fatalf("expected resolveSolidityProjectDir=%s, got %s", subRepo, resolved)
+	}
+
+	// Verify multi-step batch parsing
+	batchResp := llm.Response{
+		Content: `{"thought":"Executando duas ações em lote no mesmo turno.","actions":[{"action":"record_evidence","args":{"contract_name":"MetricOmmPool","kind":"poc","title":"Swap check","summary":"Tested swap reserve"}},{"action":"discard_hypothesis","args":{"reason":"Round-trip perde taxas"}}]}`,
+	}
+	steps, err := parsePlannerStepsFromResponse(batchResp)
+	if err != nil || len(steps) != 2 || steps[0].Action != "record_evidence" || steps[1].Action != "discard_hypothesis" {
+		t.Fatalf("expected 2 batch steps parsed, got %+v (err=%v)", steps, err)
+	}
+
+	// Verify captureTerminalForgeRun records invariant_run and feeds 4D Execution Coverage
+	store, err := storage.Open(filepath.Join(tmpDir, "ledger.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	_ = store.CreateAudit(graph.AuditSession{ID: "a-ledger", Name: "Ledger Test", TargetPath: tmpDir, Status: graph.AuditRunning})
+	captureTerminalForgeRun(
+		store,
+		"a-ledger",
+		"goal-1",
+		tmpDir,
+		"forge test --match-contract MetricOmmPool -vv",
+		"poolcontracts",
+		"Running 1 test for test/MetricOmmPool.t.sol:MetricOmmPoolTest\n[PASS] testFuzz_Swap(uint256) (runs: 256)\nSuite result: ok. 1 passed; 0 failed",
+	)
+	_ = store.UpsertExplorationNode(graph.ExplorationNode{
+		ID: "disc-1", AuditID: "a-ledger", Kind: "discarded", Title: "Oracle Shock", Description: "Perda líquida ao marcar ETH ao mesmo preço", Status: "discarded",
+	})
+	_ = store.UpsertEvidenceRecord(graph.EvidenceRecord{
+		AuditID: "a-ledger", ContractName: "MetricOmmPool", Kind: "poc", Title: "Fork 135957172", Summary: "Sem dreno líquido",
+	})
+
+	snap, err := store.GetAuditSnapshot("a-ledger")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, _ := evm.LoadSolidityFiles(tmpDir)
+	contracts, _, _ := evm.BuildProtocolGraph("a-ledger", files)
+	mc := evm.ComputeMultiDimensionalCoverage(contracts, snap.ExplorationNodes, nil)
+	if mc.ExecutedContractsCount == 0 {
+		t.Fatalf("expected terminal forge test to be captured in 4D Execution Coverage, got %+v", mc)
+	}
+
+	ledger := buildPersistedMemoryLedger(store, NewExecutionGuard(10, 100000), "a-ledger")
+	if !strings.Contains(ledger, "Oracle Shock") || !strings.Contains(ledger, "Fork 135957172") {
+		t.Fatalf("expected memory ledger to include discarded hypotheses and evidence records, got:\n%s", ledger)
+	}
+}

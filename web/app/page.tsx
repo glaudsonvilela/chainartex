@@ -1,0 +1,1177 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Activity,
+  Bot,
+  ChevronDown,
+  ChevronRight,
+  Cpu,
+  Download,
+  GitBranch,
+  Layers,
+  MessageSquareCode,
+  Network,
+  Paperclip,
+  Plus,
+  Send,
+  Settings,
+  ShieldAlert,
+  ShieldCheck,
+  Terminal,
+  Trash2,
+  Wrench,
+  X,
+} from "lucide-react";
+import InteractiveGraph, { GraphEdgeItem, GraphNodeItem } from "./components/InteractiveGraph";
+import MarkdownMessage from "./components/MarkdownMessage";
+import LLMActivity from "./components/LLMActivity";
+
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "http://127.0.0.1:8090";
+
+type Section = "chat" | "exploration_graph" | "asset_graph" | "findings" | "settings";
+
+type ConfigInfo = {
+  llm_provider: string;
+  llm_model: string;
+  llm_configured: boolean;
+  max_turns: number;
+  max_token_budget: number;
+  require_approval: boolean;
+  default_rpc?: string;
+  tools: { foundry: boolean; slither: boolean; aderyn: boolean; heimdall?: boolean; halmos?: boolean };
+};
+
+type AuditSession = {
+  id: string;
+  name: string;
+  target_path: string;
+  objective: string;
+  status: string;
+  current_turn: number;
+  max_turns: number;
+  tokens_used: number;
+  max_token_budget: number;
+  llm_provider: string;
+  llm_model: string;
+  summary: string;
+  created_at: string;
+  can_delete?: boolean;
+  hunt_mode: boolean;
+};
+
+type MarkdownAttachment = { name: string; content: string; size: number };
+
+type AssetNode = { id: string; type: string; name: string; file_path: string; line: number; metadata?: Record<string, unknown> };
+type AssetEdge = { id: string; source_id: string; target_id: string; relation: string };
+type ExplorationNode = {
+  id: string;
+  anchor_asset_id?: string;
+  worker: string;
+  kind: string;
+  title: string;
+  description: string;
+  status: string;
+  severity: string;
+  category: string;
+  confidence: number;
+  remediation?: string;
+  evidence?: Record<string, unknown>;
+};
+type ExplorationEdge = { id: string; from_id: string; to_id: string; relation: string };
+type ChatMessage = { id: number; role: string; agent: string; kind: string; title?: string; content: string; timestamp: string };
+type AuditEvent = { id: number; timestamp: string; agent: string; type: string; message: string };
+
+type AuditSnapshot = {
+  session: AuditSession;
+  asset_nodes: AssetNode[];
+  asset_edges: AssetEdge[];
+  exploration_nodes: ExplorationNode[];
+  exploration_edges: ExplorationEdge[];
+  messages: ChatMessage[];
+  events: AuditEvent[];
+};
+
+type AuditDelta = {
+  session: AuditSession;
+  messages: ChatMessage[];
+  events: AuditEvent[];
+  exploration_nodes: ExplorationNode[];
+  exploration_edges: ExplorationEdge[];
+  asset_node_count: number;
+};
+
+export default function ArtexWeb3Console() {
+  const [section, setSection] = useState<Section>("chat");
+  const [cfg, setCfg] = useState<ConfigInfo | null>(null);
+  const [audits, setAudits] = useState<AuditSession[]>([]);
+  const [selectedId, setSelectedId] = useState<string>("");
+  const [snapshot, setSnapshot] = useState<AuditSnapshot | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<AuditSession | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const [missionNotice, setMissionNotice] = useState("");
+
+  // Auto-Chat Composer State
+  const [chatInput, setChatInput] = useState("");
+  const [chain, setChain] = useState("ethereum");
+  const [huntMode, setHuntMode] = useState(true);
+  const [attachments, setAttachments] = useState<MarkdownAttachment[]>([]);
+  const [readingFiles, setReadingFiles] = useState(false);
+  const attachmentInputRef = useRef<HTMLInputElement | null>(null);
+  const draftVersionRef = useRef(0);
+  const [busy, setBusy] = useState(false);
+  const [chatError, setChatError] = useState("");
+  const [expandedTools, setExpandedTools] = useState<Record<number, boolean>>({});
+
+  // Settings State
+  const [llmProvider, setLlmProvider] = useState("nvidia");
+  const [llmModel, setLlmModel] = useState("");
+  const [llmApiKey, setLlmApiKey] = useState("");
+  const [apiToken, setApiToken] = useState("");
+  const [customRpc, setCustomRpc] = useState("");
+  const [requireApproval, setRequireApproval] = useState(false);
+
+  // Graph & Findings State
+  const [selectedNode, setSelectedNode] = useState<GraphNodeItem | null>(null);
+  const [selectedFindingId, setSelectedFindingId] = useState<string>("");
+  const [assetFilter, setAssetFilter] = useState<string>("all");
+
+  const didAutoSelectRef = useRef(false);
+  const didChooseLLMProviderRef = useRef(false);
+  const prevMsgCountRef = useRef(0);
+  const lastMsgIdRef = useRef(0);
+  const lastEventIdRef = useRef(0);
+  const assetCountRef = useRef(0);
+  const streamEndRef = useRef<HTMLDivElement | null>(null);
+  const deleteDialogRef = useRef<HTMLDialogElement | null>(null);
+  const selectedIdRef = useRef("");
+  const listVersionRef = useRef(0);
+
+  function authHeaders(extra?: Record<string, string>): Record<string, string> {
+    const h: Record<string, string> = { ...(extra || {}) };
+    if (apiToken.trim()) {
+      h["X-ChainArtex-Token"] = apiToken.trim();
+    }
+    return h;
+  }
+
+  function selectAudit(id: string) {
+    if (selectedIdRef.current === id) return;
+    selectedIdRef.current = id;
+    listVersionRef.current += 1;
+    setSelectedId(id);
+    setSnapshot(null);
+    setSelectedNode(null);
+    setSelectedFindingId("");
+    draftVersionRef.current += 1;
+    setAttachments([]);
+    setChatInput("");
+    setChatError("");
+  }
+
+  async function refreshList() {
+    const version = listVersionRef.current;
+    try {
+      const [aRes, cRes] = await Promise.all([
+        fetch(`${API_BASE}/api/audits`, { headers: authHeaders() }),
+        fetch(`${API_BASE}/api/config`, { headers: authHeaders() }),
+      ]);
+      if (aRes.ok) {
+        const data = await aRes.json();
+        const list: AuditSession[] = Array.isArray(data.audits) ? data.audits : [];
+        if (version === listVersionRef.current) {
+          setAudits(list);
+          if (selectedIdRef.current && !list.some((a) => a.id === selectedIdRef.current)) {
+            selectAudit("");
+          }
+        }
+      }
+      if (cRes.ok) {
+        const config: ConfigInfo = await cRes.json();
+        setCfg(config);
+        if (!didChooseLLMProviderRef.current) {
+          setLlmProvider(config.llm_provider);
+        }
+      }
+    } catch {
+      // backend offline
+    }
+  }
+
+  async function loadSnapshot(id: string) {
+    if (!id) return;
+    try {
+      const res = await fetch(`${API_BASE}/api/audits/${id}`, { headers: authHeaders() });
+      if (res.ok) {
+        const data: AuditSnapshot = await res.json();
+        if (selectedIdRef.current !== id) return;
+        const msgs = Array.isArray(data.messages) ? data.messages : [];
+        const evs = Array.isArray(data.events) ? data.events : [];
+        const assets = Array.isArray(data.asset_nodes) ? data.asset_nodes : [];
+        lastMsgIdRef.current = msgs.length > 0 ? msgs[msgs.length - 1].id : 0;
+        lastEventIdRef.current = evs.length > 0 ? evs[evs.length - 1].id : 0;
+        assetCountRef.current = assets.length;
+        setSnapshot({
+          session: data.session,
+          asset_nodes: assets,
+          asset_edges: Array.isArray(data.asset_edges) ? data.asset_edges : [],
+          exploration_nodes: Array.isArray(data.exploration_nodes) ? data.exploration_nodes : [],
+          exploration_edges: Array.isArray(data.exploration_edges) ? data.exploration_edges : [],
+          messages: msgs,
+          events: evs,
+        });
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  async function loadDelta(id: string) {
+    if (!id) return;
+    if (lastMsgIdRef.current === 0 && lastEventIdRef.current === 0) {
+      await loadSnapshot(id);
+      return;
+    }
+    try {
+      const res = await fetch(
+        `${API_BASE}/api/audits/${id}/delta?since_msg_id=${lastMsgIdRef.current}&since_event_id=${lastEventIdRef.current}`,
+        { headers: authHeaders() }
+      );
+      if (!res.ok) return;
+      const delta: AuditDelta = await res.json();
+      if (selectedIdRef.current !== id) return;
+      if (typeof delta.asset_node_count === "number" && delta.asset_node_count !== assetCountRef.current) {
+        await loadSnapshot(id);
+        return;
+      }
+      const newMsgs = Array.isArray(delta.messages) ? delta.messages : [];
+      const newEvs = Array.isArray(delta.events) ? delta.events : [];
+      if (newMsgs.length > 0) {
+        lastMsgIdRef.current = newMsgs[newMsgs.length - 1].id;
+      }
+      if (newEvs.length > 0) {
+        lastEventIdRef.current = newEvs[newEvs.length - 1].id;
+      }
+      setSnapshot((prev) => {
+        if (!prev || prev.session.id !== id) return prev;
+        const seenMsg = new Set(prev.messages.map((m) => m.id));
+        const seenEv = new Set(prev.events.map((e) => e.id));
+        return {
+          ...prev,
+          session: delta.session || prev.session,
+          exploration_nodes: Array.isArray(delta.exploration_nodes) ? delta.exploration_nodes : prev.exploration_nodes,
+          exploration_edges: Array.isArray(delta.exploration_edges) ? delta.exploration_edges : prev.exploration_edges,
+          messages: newMsgs.length > 0 ? [...prev.messages, ...newMsgs.filter((m) => !seenMsg.has(m.id))] : prev.messages,
+          events: newEvs.length > 0 ? [...prev.events, ...newEvs.filter((e) => !seenEv.has(e.id))] : prev.events,
+        };
+      });
+    } catch {
+      // ignore
+    }
+  }
+
+  useEffect(() => {
+    refreshList();
+    const t = setInterval(refreshList, 5000);
+    return () => clearInterval(t);
+  }, []);
+
+  useEffect(() => {
+    const dialog = deleteDialogRef.current;
+    if (pendingDelete && dialog && !dialog.open) dialog.showModal();
+    else if (!pendingDelete && dialog?.open) dialog.close();
+  }, [pendingDelete]);
+
+  async function deleteMission() {
+    if (!pendingDelete || deleting) return;
+    const mission = pendingDelete;
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      const res = await fetch(`${API_BASE}/api/audits/${encodeURIComponent(mission.id)}`, { method: "DELETE" });
+      if (!res.ok && res.status !== 404) {
+        const data = await res.json().catch(() => null);
+        throw new Error(data?.error || "Não foi possível excluir a missão. Tente novamente.");
+      }
+      listVersionRef.current += 1;
+      setAudits((current) => current.filter((a) => a.id !== mission.id));
+      didAutoSelectRef.current = true;
+      if (selectedIdRef.current === mission.id) {
+        selectAudit("");
+        setSection("chat");
+        setChatInput("");
+        setExpandedTools({});
+      }
+      setPendingDelete(null);
+      setMissionNotice(`Missão “${mission.name}” excluída.`);
+      await refreshList();
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : "Não foi possível excluir a missão. Verifique a conexão e tente novamente.");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  useEffect(() => {
+    prevMsgCountRef.current = 0;
+    lastMsgIdRef.current = 0;
+    lastEventIdRef.current = 0;
+    assetCountRef.current = 0;
+    setSelectedNode(null);
+    if (!selectedId) {
+      setSnapshot(null);
+      return;
+    }
+    loadSnapshot(selectedId);
+    const tokenQuery = apiToken.trim() ? `?token=${encodeURIComponent(apiToken.trim())}` : "";
+    const es = new EventSource(`${API_BASE}/api/audits/${selectedId}/stream${tokenQuery}`);
+    es.onmessage = () => loadDelta(selectedId);
+    const t = setInterval(() => loadDelta(selectedId), 3000);
+    return () => {
+      es.close();
+      clearInterval(t);
+    };
+  }, [selectedId, apiToken]);
+
+  useEffect(() => {
+    const count = snapshot?.messages?.length || 0;
+    if (section === "chat" && count > prevMsgCountRef.current) {
+      prevMsgCountRef.current = count;
+      streamEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [snapshot?.messages?.length, section]);
+
+  async function addMarkdownFiles(files: FileList | null) {
+    if (!files?.length || busy || readingFiles) return;
+    const version = draftVersionRef.current;
+    const selected = Array.from(files);
+    setReadingFiles(true);
+    setChatError("");
+    try {
+      if (attachments.length + selected.length > 5) throw new Error("Anexe no máximo 5 arquivos .md.");
+      const total = attachments.reduce((sum, file) => sum + file.size, 0) + selected.reduce((sum, file) => sum + file.size, 0);
+      if (total > 256 * 1024) throw new Error("Os anexos excedem 256 KiB no total.");
+      const loaded: MarkdownAttachment[] = [];
+      for (const file of selected) {
+        if (!/\.md$/i.test(file.name)) throw new Error(`O arquivo ${file.name} deve ter extensão .md.`);
+        if (file.size > 64 * 1024) throw new Error(`O arquivo ${file.name} excede 64 KiB.`);
+        let content: string;
+        try { content = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()); }
+        catch { throw new Error(`O arquivo ${file.name} precisa estar em UTF-8.`); }
+        if (!content.trim() || content.includes("\0")) throw new Error(`O arquivo ${file.name} deve conter texto não vazio.`);
+        loaded.push({ name: file.name, content, size: file.size });
+      }
+      if (version === draftVersionRef.current) setAttachments((current) => [...current, ...loaded]);
+    } catch (error) {
+      if (version === draftVersionRef.current) setChatError(error instanceof Error ? error.message : "Não foi possível ler o arquivo.");
+    } finally {
+      setReadingFiles(false);
+      if (attachmentInputRef.current) attachmentInputRef.current.value = "";
+    }
+  }
+
+  async function handleChatSubmit(overrideText?: string) {
+    const text = (overrideText ?? chatInput).trim();
+    if ((!text && !attachments.length) || busy || readingFiles) return;
+    const version = draftVersionRef.current;
+    const submittedAttachments = attachments.map(({ name, content }) => ({ name, content }));
+    setBusy(true);
+    setChatError("");
+    setChatInput("");
+    try {
+      if (!selectedId) {
+        const res = await fetch(`${API_BASE}/api/chat/start`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: text,
+            attachments: submittedAttachments,
+            chain,
+            hunt_mode: huntMode,
+            rpc_url: customRpc || undefined,
+            require_approval: requireApproval,
+            llm_provider: llmProvider,
+            llm_model: llmModel || undefined,
+            llm_api_key: llmApiKey || undefined,
+          }),
+        });
+        if (!res.ok) { const body = await res.json(); throw new Error(body.error || "Não foi possível iniciar a missão."); }
+        if (res.ok) {
+          const created: AuditSession = await res.json();
+          didAutoSelectRef.current = true;
+          selectAudit(created.id);
+          await refreshList();
+          await loadSnapshot(created.id);
+        }
+      } else {
+        const res = await fetch(`${API_BASE}/api/audits/${selectedId}/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: text, attachments: submittedAttachments }),
+        });
+        if (!res.ok) { const body = await res.json(); throw new Error(body.error || "Não foi possível enviar a mensagem."); }
+        await loadSnapshot(selectedId);
+      }
+      if (version === draftVersionRef.current) setAttachments([]);
+    } catch (error) {
+      setChatError(error instanceof Error ? error.message : "Falha de conexão.");
+      if (!overrideText && version === draftVersionRef.current) setChatInput(text);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendApproval(allow: boolean) {
+    if (!selectedId) return;
+    await fetch(`${API_BASE}/api/audits/${selectedId}/approve`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ allow }),
+    });
+    await loadSnapshot(selectedId);
+  }
+
+  async function stopCampaign() {
+    if (!selectedId) return;
+    await fetch(`${API_BASE}/api/audits/${selectedId}/stop`, { method: "POST" });
+    await loadSnapshot(selectedId);
+  }
+
+  async function continueCampaign() {
+    if (!selectedId) return;
+    await fetch(`${API_BASE}/api/audits/${selectedId}/continue`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        focus: "Continue a atender ao pedido usando as evidências salvas e escolhendo as próximas ações conforme necessário.",
+        extra_turns: 50,
+        extra_tokens: 1200000,
+      }),
+    });
+    await refreshList();
+    await loadSnapshot(selectedId);
+  }
+
+  function toggleToolCard(msgId: number) {
+    setExpandedTools((prev) => ({ ...prev, [msgId]: !prev[msgId] }));
+  }
+
+  const findings = useMemo(
+    () => (snapshot?.exploration_nodes || []).filter((n) => n.kind === "finding"),
+    [snapshot]
+  );
+
+  const coveredAssetIDs = useMemo(() => {
+    const s = new Set<string>();
+    for (const n of snapshot?.exploration_nodes || []) {
+      if (n.anchor_asset_id) s.add(n.anchor_asset_id);
+    }
+    return s;
+  }, [snapshot]);
+
+  const assetGraph = useMemo(() => {
+    const raw = snapshot?.asset_nodes || [];
+    const filtered = assetFilter === "all" ? raw : raw.filter((n) => n.type === assetFilter);
+    const nodes: GraphNodeItem[] = filtered.map((n) => ({
+      id: n.id,
+      label: n.name,
+      sublabel: n.file_path ? `${n.file_path}${n.line ? `:${n.line}` : ""}` : n.type,
+      group: n.type,
+      covered: coveredAssetIDs.has(n.id),
+      details: {
+        type: n.type,
+        covered: coveredAssetIDs.has(n.id) ? "YES" : "UNTESTED",
+        file: n.file_path,
+        line: n.line,
+        ...(n.metadata || {}),
+      },
+    }));
+    const edges: GraphEdgeItem[] = (snapshot?.asset_edges || []).map((e) => ({
+      id: e.id,
+      from: e.source_id,
+      to: e.target_id,
+      label: e.relation,
+    }));
+    return { nodes, edges };
+  }, [snapshot, coveredAssetIDs, assetFilter]);
+
+  const explorationGraph = useMemo(() => {
+    const nodes: GraphNodeItem[] = (snapshot?.exploration_nodes || []).map((n) => ({
+      id: n.id,
+      label: n.title,
+      sublabel: `${n.worker} • ${n.category}`,
+      group: n.kind === "evidence" ? "recon" : n.kind,
+      severity: n.severity,
+      details: {
+        worker: n.worker,
+        kind: n.kind,
+        status: n.status,
+        severity: n.severity,
+        category: n.category,
+        anchor_asset_id: n.anchor_asset_id || "-",
+        description: n.description,
+        remediation: n.remediation || "-",
+      },
+    }));
+    const edges: GraphEdgeItem[] = (snapshot?.exploration_edges || []).map((e) => ({
+      id: e.id,
+      from: e.from_id,
+      to: e.to_id,
+      label: e.relation,
+    }));
+    return { nodes, edges };
+  }, [snapshot]);
+
+  const activeFinding = useMemo(
+    () => findings.find((f) => f.id === selectedFindingId) || findings[0] || null,
+    [findings, selectedFindingId]
+  );
+
+  const workerStatus = useMemo(() => {
+    const msgs = snapshot?.messages || [];
+    const recent = msgs.slice(-6).map((m) => m.agent);
+    const isRun = snapshot?.session.status === "running";
+    return [
+      { id: "planner", name: "Planner (Kimi)", active: isRun && recent.includes("planner") },
+      { id: "worker-1", name: "Worker-1 (12 steps)", active: isRun && recent.includes("worker-1") },
+      { id: "worker-2", name: "Worker-2 (12 steps)", active: isRun && recent.includes("worker-2") },
+      { id: "worker-3", name: "Worker-3 (12 steps)", active: isRun && recent.includes("worker-3") },
+      { id: "worker-4", name: "Worker-4 (12 steps)", active: isRun && recent.includes("worker-4") },
+      { id: "worker-5", name: "Worker-5 (12 steps)", active: isRun && recent.includes("worker-5") },
+      { id: "recon", name: "Recon / On-Chain", active: isRun && recent.includes("recon") },
+      { id: "static", name: "Static / Heimdall", active: isRun && recent.includes("static") },
+    ];
+  }, [snapshot]);
+
+  return (
+    <div className="artex-shell">
+      {/* LEFT NAVIGATION RAIL */}
+      <aside className="artex-nav">
+        <div className="nav-brand">
+          <div className="brand-title">
+            <div className="brand-icon">
+              <ShieldCheck size={14} />
+            </div>
+            <span>CHAINARTEX</span>
+          </div>
+          <span className="pill pill-green" style={{ fontSize: 9.5 }}>EVM</span>
+        </div>
+
+        <div style={{ padding: "12px 10px 4px" }}>
+          <button
+            type="button"
+            className="btn-primary"
+            style={{ width: "100%" }}
+            onClick={() => {
+              didAutoSelectRef.current = true;
+              selectAudit("");
+              setSection("chat");
+            }}
+          >
+            <Plus size={14} />
+            <span>Novo Chat Auto</span>
+          </button>
+        </div>
+
+        <div className="nav-section">
+          <div className="nav-label">Workspace</div>
+          <button className={`nav-item ${section === "chat" ? "active" : ""}`} onClick={() => setSection("chat")}>
+            <span className="nav-item-left"><MessageSquareCode size={15} /><span>Chat Auto</span></span>
+            {snapshot?.session.status === "running" && <span className="nav-badge" style={{ color: "#34d399" }}>live</span>}
+          </button>
+          <button className={`nav-item ${section === "exploration_graph" ? "active" : ""}`} onClick={() => { setSelectedNode(null); setSection("exploration_graph"); }}>
+            <span className="nav-item-left"><GitBranch size={15} /><span>Exploration Graph</span></span>
+            <span className="nav-badge">{snapshot?.exploration_nodes.length || 0}</span>
+          </button>
+          <button className={`nav-item ${section === "asset_graph" ? "active" : ""}`} onClick={() => { setSelectedNode(null); setSection("asset_graph"); }}>
+            <span className="nav-item-left"><Network size={15} /><span>Asset Graph</span></span>
+            <span className="nav-badge">{snapshot?.asset_nodes.length || 0}</span>
+          </button>
+          <button className={`nav-item ${section === "findings" ? "active" : ""}`} onClick={() => setSection("findings")}>
+            <span className="nav-item-left"><ShieldAlert size={15} /><span>Findings</span></span>
+            <span className="nav-badge">{findings.length}</span>
+          </button>
+          <button className={`nav-item ${section === "settings" ? "active" : ""}`} onClick={() => setSection("settings")}>
+            <span className="nav-item-left"><Settings size={15} /><span>Settings</span></span>
+          </button>
+        </div>
+
+        <div style={{ flex: 1, overflowY: "auto", padding: "10px 10px", borderTop: "1px solid var(--border)", marginTop: 8 }}>
+          <div className="nav-label" style={{ paddingLeft: 4 }}>Missões ({audits.length})</div>
+          <div className="mission-notice" role="status">{missionNotice}</div>
+          {audits.length === 0 && <p className="mission-empty">Nenhuma missão salva.</p>}
+          {audits.map((a) => (
+            <div key={a.id} className={`mission-row ${a.id === selectedId ? "active" : ""}`}>
+              <button
+                type="button"
+                className="mission-select"
+                aria-current={a.id === selectedId ? "true" : undefined}
+                onClick={() => {
+                  didAutoSelectRef.current = true;
+                  selectAudit(a.id);
+                  setSection("chat");
+                }}
+              >
+                <span className="mission-title" title={a.name}>{a.name}</span>
+                <span className="mono mission-meta" title={`${a.hunt_mode ? `${a.current_turn} turnos • sem limite de turnos` : `${a.current_turn}/${a.max_turns} turnos`} • ${a.tokens_used.toLocaleString()} tokens`}>
+                  {a.current_turn}{a.hunt_mode ? " · contínuo" : `/${a.max_turns}`} · {a.tokens_used.toLocaleString()} tok
+                </span>
+              </button>
+              <span className={`mission-dot ${a.can_delete === false ? "pulse live" : ""}`} aria-label={a.can_delete === false ? "Em execução" : a.status} />
+              <button
+                type="button"
+                className="mission-delete"
+                aria-label={`Excluir missão ${a.name}`}
+                title={a.can_delete === false ? "Aguarde a missão terminar para excluir" : "Excluir missão"}
+                disabled={busy || deleting || !(a.can_delete ?? ["completed", "failed"].includes(a.status))}
+                onClick={() => {
+                  setDeleteError("");
+                  setMissionNotice("");
+                  setPendingDelete(a);
+                }}
+              >
+                <Trash2 size={14} />
+              </button>
+            </div>
+          ))}
+        </div>
+
+        <div className="nav-footer">
+          <div style={{ display: "flex", alignItems: "center", gap: 6, color: "#e4e4e7", fontWeight: 600, fontSize: 11, marginBottom: 6 }}>
+            <Cpu size={13} color="#34d399" />
+            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {cfg?.llm_model || "moonshotai/kimi-k3.1-pro"}
+            </span>
+          </div>
+          <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+            <span className={`pill ${cfg?.tools.foundry ? "pill-green" : "pill-zinc"}`}>Foundry</span>
+            <span className={`pill ${cfg?.tools.slither ? "pill-green" : "pill-zinc"}`}>Slither</span>
+            <span className={`pill ${cfg?.tools.heimdall ? "pill-green" : "pill-zinc"}`}>Heimdall</span>
+          </div>
+        </div>
+      </aside>
+
+      <dialog
+        ref={deleteDialogRef}
+        className="delete-mission-dialog"
+        aria-labelledby="delete-mission-title"
+        aria-describedby="delete-mission-description"
+        onCancel={(event) => {
+          event.preventDefault();
+          if (!deleting) setPendingDelete(null);
+        }}
+      >
+        <div className="delete-mission-icon"><Trash2 size={22} /></div>
+        <h2 id="delete-mission-title">Excluir missão?</h2>
+        <p className="delete-mission-name">{pendingDelete?.name}</p>
+        <p id="delete-mission-description">O histórico, os grafos e os achados desta missão serão excluídos permanentemente.</p>
+        {deleteError && <p className="delete-mission-error" role="alert">{deleteError}</p>}
+        <div className="delete-mission-actions">
+          <button type="button" className="btn-ghost" autoFocus disabled={deleting} onClick={() => setPendingDelete(null)}>Cancelar</button>
+          <button type="button" className="btn-danger" disabled={deleting} onClick={deleteMission}>{deleting ? "Excluindo…" : "Excluir missão"}</button>
+        </div>
+      </dialog>
+
+      {/* MAIN VIEWPORT */}
+      <main className="artex-main">
+        <header className="page-header">
+          <div className="page-title">
+            <Layers size={15} color="#34d399" />
+            <span>
+              {section === "chat" && (snapshot ? snapshot.session.name : "Nova Missão Autônoma")}
+              {section === "exploration_graph" && "Exploration Graph"}
+              {section === "asset_graph" && "Asset Graph & Protocol Coverage"}
+              {section === "findings" && "Findings & Proof Ledger"}
+              {section === "settings" && "System Settings"}
+            </span>
+            {snapshot && (
+              <span className={`pill ${snapshot.session.status === "running" ? "pill-green pulse" : snapshot.session.status === "failed" ? "sev-critical" : "pill-zinc"}`}>
+                {({ running: "Em execução", completed: "Concluída", paused: "Pausada", waiting_input: "Aguardando informação", failed: "Falha", waiting_approval: "Aguardando aprovação" } as Record<string, string>)[snapshot.session.status] || snapshot.session.status}
+              </span>
+            )}
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            {snapshot && (
+              <>
+                <span className="mono muted">
+                  {snapshot.session.hunt_mode ? `Contínuo · ${snapshot.session.current_turn} turnos · sem limite` : `Turno ${snapshot.session.current_turn}/${snapshot.session.max_turns}`} • {snapshot.session.tokens_used.toLocaleString()} tok
+                </span>
+                {snapshot.session.status === "running" && (
+                  <button type="button" className="btn-danger" style={{ padding: "5px 10px", fontSize: 12 }} onClick={stopCampaign}>
+                    Parar missão
+                  </button>
+                )}
+                {["completed", "failed", "paused", "waiting_input"].includes(snapshot.session.status) && (
+                  <button type="button" className="btn-primary" style={{ padding: "5px 10px", fontSize: 12 }} onClick={continueCampaign}>
+                    Continuar missão
+                  </button>
+                )}
+                <a href={`${API_BASE}/api/audits/${snapshot.session.id}/report`} target="_blank" rel="noreferrer">
+                  <button type="button" className="btn-ghost">
+                    <Download size={13} />
+                    <span>Report .md</span>
+                  </button>
+                </a>
+              </>
+            )}
+          </div>
+        </header>
+
+        {snapshot && <LLMActivity key={snapshot.session.id} apiBase={API_BASE} auditId={snapshot.session.id} status={snapshot.session.status} />}
+
+        {/* VIEW 1: CHAT AUTO */}
+        {section === "chat" && (
+          <div className="page-body-flush">
+            <div className="exec-split">
+              <div className="exec-left">
+                <div className="exec-stream">
+                  {!snapshot ? (
+                    <div style={{ margin: "auto", maxWidth: 620, padding: 20 }}>
+                      <div className="pill pill-green" style={{ marginBottom: 14 }}>
+                        <Bot size={12} />
+                        <span>ARTEX DUAL-GRAPH ENGINE • KIMI K3.1 PRO</span>
+                      </div>
+                      <h1 style={{ margin: "0 0 10px 0", fontSize: 24, fontWeight: 700, letterSpacing: "-0.02em" }}>
+                        Pesquisa e análise autônoma de protocolos
+                      </h1>
+                      <p className="muted" style={{ fontSize: 13.5, lineHeight: 1.65, marginBottom: 20 }}>
+                        Envie uma instrução natural na caixa abaixo com um contrato <code>0x...</code>, Tx Hash, nome de protocolo ou repositório local. O agente pesquisa fontes e contratos, escolhe as ferramentas conforme o pedido e confirma as evidências. Basta informar o nome do protocolo.
+                      </p>
+                      <div style={{ display: "grid", gap: 8 }}>
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          style={{ justifyContent: "flex-start", padding: "11px 14px" }}
+                          onClick={() =>
+                            handleChatSubmit(
+                              "Pesquise o protocolo Vesper V2, encontre seus contratos e fontes oficiais e analise a arquitetura."
+                            )
+                          }
+                        >
+                          <Activity size={14} color="#34d399" />
+                          <span>Pesquisar Vesper V2 pelo nome</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          style={{ justifyContent: "flex-start", padding: "11px 14px" }}
+                          onClick={() =>
+                            handleChatSubmit(
+                              "Pesquise o protocolo Coffer, identifique seus contratos e explique como os títulos e resgates funcionam, com links das fontes."
+                            )
+                          }
+                        >
+                          <Terminal size={14} color="#22d3ee" />
+                          <span>Encontrar contratos e documentação do Coffer</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          style={{ justifyContent: "flex-start", padding: "11px 14px" }}
+                          onClick={() =>
+                            handleChatSubmit(
+                              "Inspecione on-chain o contrato 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 na ethereum, resolva o proxy, use cast call e decompile_heimdall."
+                            )
+                          }
+                        >
+                          <Network size={14} color="#f59e0b" />
+                          <span>Forense On-Chain: Proxy USDC Mainnet (ZeppelinOS + Heimdall)</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      {snapshot.messages.map((m) => {
+                        if (m.role === "user") {
+                          return <div key={m.id} className="msg-user">{m.content}</div>;
+                        }
+                        if (m.kind === "tool_card") {
+                          const isOpen = !!expandedTools[m.id];
+                          return (
+                            <div key={m.id} className="tool-card">
+                              <div className="tool-card-head" onClick={() => toggleToolCard(m.id)}>
+                                <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                                  <Wrench size={13} color="#22d3ee" style={{ flexShrink: 0 }} />
+                                  <span className="pill pill-cyan">{m.agent}</span>
+                                  <span style={{ color: "#e4e4e7", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                    {m.title || "Tool execution"}
+                                  </span>
+                                </div>
+                                <span className="muted" style={{ display: "flex", alignItems: "center", gap: 3, flexShrink: 0 }}>
+                                  {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                                </span>
+                              </div>
+                              {isOpen && <div className="tool-accordion-body">{m.content}</div>}
+                            </div>
+                          );
+                        }
+                        const cls =
+                          m.kind === "summary" ? "summary" : m.kind === "finding_card" ? "finding" : m.kind === "approval" ? "approval" : "";
+                        return (
+                          <div key={m.id} className={`msg-thought ${cls}`}>
+                            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                <span className="pill pill-green">{m.agent}</span>
+                                {m.title && <strong style={{ fontSize: 13 }}>{m.title}</strong>}
+                              </div>
+                              <span className="muted mono" style={{ fontSize: 10.5 }}>
+                                {new Date(m.timestamp).toLocaleTimeString()}
+                              </span>
+                            </div>
+                            <MarkdownMessage content={m.content} />
+                            {m.kind === "approval" && snapshot.session.status === "waiting_approval" && (
+                              <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+                                <button type="button" className="btn-primary" onClick={() => sendApproval(true)}>Approve Foundry</button>
+                                <button type="button" className="btn-danger" onClick={() => sendApproval(false)}>Abort</button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+
+                    </>
+                  )}
+                  <div ref={streamEndRef} />
+                </div>
+
+                {/* COMPOSER */}
+                <div className="exec-composer">
+                  {chatError && <p className="delete-mission-error" role="alert">{chatError}</p>}
+                  <div className="composer-options">
+                    <span className="pill pill-green">Auto</span>
+                    {!selectedId ? (
+                      <button type="button" className={huntMode ? "pill pill-green" : "pill pill-zinc"}
+                        aria-pressed={huntMode} disabled={busy}
+                        onClick={() => setHuntMode((value) => !value)}
+                        title="O Auto segue pistas e escolhe suas ferramentas até concluir, esgotar as hipóteses ou atingir o orçamento.">
+                        Caça contínua: {huntMode ? "ligada" : "desligada"}
+                      </button>
+                    ) : <span className={snapshot?.session.hunt_mode ? "pill pill-green" : "pill pill-zinc"}>Caça contínua: {snapshot?.session.hunt_mode ? "ligada" : "desligada"}</span>}
+                    <span className="muted">.md · até 5 arquivos · 64 KiB por arquivo</span>
+                  </div>
+                  {attachments.length > 0 && <div className="attachment-list" aria-label="Arquivos anexados">
+                    {attachments.map((file, index) => <div className="attachment-chip" key={`${file.name}-${index}`}>
+                      <Paperclip size={13} /><span>{file.name}</span><small>{Math.ceil(file.size / 1024)} KiB</small>
+                      <button type="button" disabled={busy || readingFiles} aria-label={`Remover ${file.name}`}
+                        onClick={() => setAttachments((current) => current.filter((_, i) => i !== index))}><X size={14} /></button>
+                    </div>)}
+                  </div>}
+                  <input type="file" accept=".md,text/markdown" multiple hidden ref={attachmentInputRef}
+                    aria-label="Selecionar arquivos Markdown" onChange={(event) => addMarkdownFiles(event.target.files)} />
+                  <div className="composer-shell">
+                    {!selectedId && (
+                      <>
+                        <select style={{ width: 120, flexShrink: 0, border: "none", background: "#1b1b22" }} value={chain} onChange={(e) => setChain(e.target.value)}>
+                          <option value="ethereum">Ethereum</option>
+                          <option value="arbitrum">Arbitrum</option>
+                          <option value="base">Base</option>
+                          <option value="polygon">Polygon</option>
+                          <option value="bsc">BSC</option>
+                        </select>
+                      </>
+                    )}
+                    <button type="button" className="attachment-button" aria-label="Anexar arquivo .md"
+                      title="Anexar arquivo Markdown" disabled={busy || readingFiles || attachments.length >= 5}
+                      onClick={() => attachmentInputRef.current?.click()}><Paperclip size={17} /></button>
+                    <input
+                      value={chatInput}
+                      disabled={busy || readingFiles}
+                      onChange={(e) => setChatInput(e.target.value)}
+                      placeholder={
+                        selectedId
+                          ? snapshot?.session.status === "running"
+                            ? "Injete uma pista ao vivo no Planner (ex: testar ponte com marketplace ou ETH forçado)..."
+                            : "Converse com o Planner (pedir patch Solidity, aprofundar função, rodar Foundry)..."
+                          : "Digite uma missão autônoma (endereço 0x..., Tx Hash, protocolo ou pasta local)..."
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleChatSubmit();
+                        }
+                      }}
+                    />
+                    <button type="button" className="btn-primary" disabled={busy || readingFiles || (!chatInput.trim() && !attachments.length)} onClick={() => handleChatSubmit()}>
+                      <Send size={13} />
+                      <span>{readingFiles ? "Lendo..." : busy ? "..." : "Enviar"}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* RIGHT LIVE TELEMETRY RAIL */}
+              <aside className="exec-right">
+                <div className="panel" style={{ marginBottom: 0 }}>
+                  <div className="panel-head">
+                    <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <Activity size={13} color="#34d399" /> Agentes Ao Vivo
+                    </span>
+                  </div>
+                  <div className="panel-body" style={{ padding: 10, display: "flex", flexDirection: "column", gap: 6 }}>
+                    {workerStatus.map((w) => (
+                      <div
+                        key={w.id}
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          padding: "6px 9px",
+                          borderRadius: 7,
+                          background: "#131318",
+                          border: `1px solid ${w.active ? "rgba(16,185,129,0.55)" : "#23232a"}`,
+                        }}
+                      >
+                        <span style={{ fontSize: 12, fontWeight: 500 }}>{w.name}</span>
+                        <span className={`pill ${w.active ? "pill-green pulse" : "pill-zinc"}`}>{w.active ? "ACTIVE" : "IDLE"}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {snapshot && (
+                  <>
+                    <div className="panel" style={{ marginBottom: 0 }}>
+                      <div className="panel-head">Dual-Graph Memory</div>
+                      <div className="panel-body mono" style={{ padding: 12, display: "flex", flexDirection: "column", gap: 6, fontSize: 11.5 }}>
+                        <div style={{ display: "flex", justifyContent: "space-between" }}>
+                          <span className="muted">Asset Graph</span>
+                          <strong>{snapshot.asset_nodes.length} nodes</strong>
+                        </div>
+                        <div style={{ display: "flex", justifyContent: "space-between" }}>
+                          <span className="muted">Exploration</span>
+                          <strong>{snapshot.exploration_nodes.length} nodes</strong>
+                        </div>
+                        <div style={{ display: "flex", justifyContent: "space-between" }}>
+                          <span className="muted">Findings</span>
+                          <strong style={{ color: "#fb923c" }}>{findings.length}</strong>
+                        </div>
+                        <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+                          <button type="button" className="btn-ghost" style={{ flex: 1 }} onClick={() => setSection("exploration_graph")}>
+                            <GitBranch size={12} /> Exploration
+                          </button>
+                          <button type="button" className="btn-ghost" style={{ flex: 1 }} onClick={() => setSection("asset_graph")}>
+                            <Network size={12} /> Assets
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="panel" style={{ marginBottom: 0, flex: 1, display: "flex", flexDirection: "column" }}>
+                      <div className="panel-head">
+                        <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <Terminal size={13} color="#22d3ee" /> Event Stream
+                        </span>
+                        <span className="muted mono">{snapshot.events.length}</span>
+                      </div>
+                      <div style={{ padding: 10, overflowY: "auto", maxHeight: 280, fontFamily: "var(--font-mono), monospace", fontSize: 10.5 }}>
+                        {[...snapshot.events].reverse().slice(0, 35).map((ev) => (
+                          <div key={ev.id} style={{ marginBottom: 6, borderBottom: "1px solid #1d1d22", paddingBottom: 4 }}>
+                            <span style={{ color: "#34d399" }}>[{ev.agent}]</span>{" "}
+                            <span style={{ color: "#a1a1aa" }}>{ev.message}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                )}
+              </aside>
+            </div>
+          </div>
+        )}
+
+        {/* VIEW 2: EXPLORATION GRAPH (REACT FLOW) */}
+        {section === "exploration_graph" && (
+          <div className="page-body-flush">
+            <div className="graph-view-grid">
+              <InteractiveGraph
+                title="EXPLORATION GRAPH (GOAL → INTENTS → FACTS / HINTS → FINDINGS)"
+                nodes={explorationGraph.nodes}
+                edges={explorationGraph.edges}
+                selectedId={selectedNode?.id}
+                onSelectNode={setSelectedNode}
+              />
+              <aside className="graph-inspector">
+                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 12 }}>Node Inspector</div>
+                {!selectedNode ? (
+                  <div className="muted">Clique em qualquer bloco no grafo para inspecionar detalhes, evidências e âncora.</div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: 12.5 }}>
+                    <span className={`pill sev-${selectedNode.severity || "info"}`} style={{ alignSelf: "flex-start" }}>{selectedNode.group}</span>
+                    <strong>{selectedNode.label}</strong>
+                    {Object.entries(selectedNode.details || {}).map(([k, v]) => (
+                      <div key={k} style={{ borderTop: "1px solid var(--border)", paddingTop: 6 }}>
+                        <div className="muted" style={{ fontSize: 10, textTransform: "uppercase" }}>{k}</div>
+                        <div style={{ wordBreak: "break-word", whiteSpace: "pre-wrap" }}>{typeof v === "object" ? JSON.stringify(v) : String(v)}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </aside>
+            </div>
+          </div>
+        )}
+
+        {/* VIEW 3: ASSET GRAPH (REACT FLOW) */}
+        {section === "asset_graph" && (
+          <div className="page-body-flush">
+            <div className="graph-view-grid">
+              <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+                <div style={{ padding: "8px 16px", borderBottom: "1px solid var(--border)", background: "#0c0c0f", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    {["all", "contract", "oracle", "token", "role"].map((t) => (
+                      <button key={t} type="button" className={assetFilter === t ? "btn-primary" : "btn-ghost"} onClick={() => setAssetFilter(t)}>
+                        {t}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="mono muted">
+                    Coverage: <strong style={{ color: "#34d399" }}>{coveredAssetIDs.size}</strong> / {snapshot?.asset_nodes.length || 0}
+                  </div>
+                </div>
+                <InteractiveGraph
+                  title="PROTOCOL ASSET GRAPH"
+                  nodes={assetGraph.nodes}
+                  edges={assetGraph.edges}
+                  selectedId={selectedNode?.id}
+                  onSelectNode={setSelectedNode}
+                />
+              </div>
+              <aside className="graph-inspector">
+                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 12 }}>Asset Inspector</div>
+                {!selectedNode ? (
+                  <div className="muted">Clique em qualquer contrato, proxy, oráculo ou fluxo de valor para inspecionar.</div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: 12.5 }}>
+                    <span className="pill pill-cyan" style={{ alignSelf: "flex-start" }}>{selectedNode.group}</span>
+                    <strong>{selectedNode.label}</strong>
+                    {Object.entries(selectedNode.details || {}).map(([k, v]) => (
+                      <div key={k} style={{ borderTop: "1px solid var(--border)", paddingTop: 6 }}>
+                        <div className="muted" style={{ fontSize: 10, textTransform: "uppercase" }}>{k}</div>
+                        <div className="mono" style={{ wordBreak: "break-word" }}>{typeof v === "object" ? JSON.stringify(v) : String(v)}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </aside>
+            </div>
+          </div>
+        )}
+
+        {/* VIEW 4: FINDINGS */}
+        {section === "findings" && (
+          <div className="page-body-flush">
+            <div className="findings-split">
+              <div className="findings-list">
+                <div className="muted" style={{ marginBottom: 10, textTransform: "uppercase", fontSize: 10.5 }}>
+                  Findings ({findings.length})
+                </div>
+                {findings.length === 0 ? (
+                  <div className="muted">Nenhum achado confirmado ainda nesta missão.</div>
+                ) : (
+                  findings.map((f) => (
+                    <div
+                      key={f.id}
+                      className={`finding-row ${activeFinding?.id === f.id ? "active" : ""}`}
+                      onClick={() => setSelectedFindingId(f.id)}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: 6, marginBottom: 5 }}>
+                        <span className={`pill sev-${f.severity}`}>{f.severity}</span>
+                        <span className="pill pill-zinc">{f.category}</span>
+                      </div>
+                      <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 4 }}>{f.title}</div>
+                      <div className="muted mono" style={{ fontSize: 11 }}>
+                        {f.worker} • {Math.round(f.confidence * 100)}%
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="findings-detail">
+                {!activeFinding ? (
+                  <div className="muted">Selecione um achado para ver provas, impacto econômico e remediação.</div>
+                ) : (
+                  <div style={{ maxWidth: 820 }}>
+                    <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+                      <span className={`pill sev-${activeFinding.severity}`}>{activeFinding.severity}</span>
+                      <span className="pill pill-cyan">{activeFinding.category}</span>
+                      <span className="pill pill-zinc">{activeFinding.worker}</span>
+                    </div>
+                    <h2 style={{ margin: "0 0 8px 0", fontSize: 20 }}>{activeFinding.title}</h2>
+                    {typeof activeFinding.evidence?.file === "string" && (
+                      <div className="mono muted" style={{ marginBottom: 16 }}>
+                        {activeFinding.evidence.file}:{String(activeFinding.evidence.line || 0)} ({String(activeFinding.evidence.function || "-")})
+                      </div>
+                    )}
+                    <div className="panel">
+                      <div className="panel-head">Descrição Técnica</div>
+                      <div className="panel-body"><MarkdownMessage content={activeFinding.description} /></div>
+                    </div>
+                    {typeof activeFinding.evidence?.impact === "string" && (
+                      <div className="panel">
+                        <div className="panel-head" style={{ color: "#f87171" }}>Impacto Econômico / Lógico</div>
+                        <div className="panel-body"><MarkdownMessage content={activeFinding.evidence.impact} /></div>
+                      </div>
+                    )}
+                    {activeFinding.remediation && (
+                      <div className="panel">
+                        <div className="panel-head" style={{ color: "#34d399" }}>Remediação Recomendada</div>
+                        <div className="panel-body"><MarkdownMessage content={activeFinding.remediation} /></div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* VIEW 5: SETTINGS */}
+        {section === "settings" && (
+          <div className="page-body">
+            <div style={{ maxWidth: 740 }}>
+              <div className="panel">
+                <div className="panel-head">LLM Provider & Reasoning Engine</div>
+                <div className="panel-body" style={{ display: "grid", gap: 12 }}>
+                  <div>
+                    <div className="muted" style={{ marginBottom: 4 }}>Provider</div>
+                    <select value={llmProvider} onChange={(e) => { didChooseLLMProviderRef.current = true; setLlmProvider(e.target.value); setLlmModel(""); }}>
+                      <option value="nvidia">NVIDIA NIM — moonshotai/kimi-k3.1-pro (High / Max)</option>
+                      <option value="ollama">Ollama Local (127.0.0.1:11434)</option>
+                      <option value="lmstudio">LM Studio Local (127.0.0.1:1234)</option>
+                      <option value="openai">OpenAI API</option>
+                      <option value="anthropic">Anthropic API</option>
+                      <option value="heuristic">Offline Determinístico</option>
+                    </select>
+                  </div>
+                  <div>
+                    <div className="muted" style={{ marginBottom: 4 }}>Model Override (opcional)</div>
+                    <input value={llmModel} onChange={(e) => setLlmModel(e.target.value)} placeholder={llmProvider === cfg?.llm_provider ? cfg.llm_model : llmProvider === "nvidia" ? "moonshotai/kimi-k3.1-pro" : "Padrão do provedor"} />
+                  </div>
+                  <div>
+                    <div className="muted" style={{ marginBottom: 4 }}>API Key Override ({cfg?.llm_configured && llmProvider === cfg.llm_provider ? "opcional — credencial configurada no servidor" : "credencial do provedor"})</div>
+                    <input type="password" value={llmApiKey} onChange={(e) => setLlmApiKey(e.target.value)} placeholder="Deixe vazio para usar a chave do servidor" />
+                  </div>
+                  <div>
+                    <div className="muted" style={{ marginBottom: 4 }}>ChainArtex API Auth Token (X-ChainArtex-Token, opcional)</div>
+                    <input type="password" value={apiToken} onChange={(e) => setApiToken(e.target.value)} placeholder="Necessário apenas se CHAINARTEX_API_TOKEN estiver ativo no servidor" />
+                  </div>
+                  <div>
+                    <div className="muted" style={{ marginBottom: 4 }}>Custom EVM RPC URL (opcional)</div>
+                    <input value={customRpc} onChange={(e) => setCustomRpc(e.target.value)} placeholder="https://..." />
+                  </div>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+                    <input type="checkbox" style={{ width: "auto" }} checked={requireApproval} onChange={(e) => setRequireApproval(e.target.checked)} />
+                    Exigir aprovação humana antes de rodar Foundry
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
