@@ -881,7 +881,8 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 
 			// ChainArtex v5 Inline PoC-Prover: immediately prove High/Critical findings using the Reserved Verification Vault!
 			if !hasPoC && (sev == "critical" || sev == "high") && guard.VerificationBudgetRemaining() >= 25000 && !guard.StopRequested() {
-				if pFiles, err := evm.LoadSolidityFiles(workDir); err == nil && len(pFiles) > 0 {
+				pFiles, _ := evm.LoadSolidityFiles(workDir)
+				if len(pFiles) > 0 || strings.HasPrefix(sess.TargetPath, "addr:") {
 					pHier := evm.BuildInheritanceGraph(pFiles)
 					node.Evidence["poc_attempted"] = true
 					pocRes := e.RunPoCProverWorker(ctx, &sess, workDir, client, guard, node, pFiles, pHier)

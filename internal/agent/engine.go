@@ -303,15 +303,15 @@ func (e *Engine) clientForSession(sess graph.AuditSession) *llm.Client {
 	}
 	c.ToolSpecs = llm.AutonomousToolSpecs()
 	if provider == "nvidia" {
-		// Each fallback uses the same shared three-attempt budget.
+		// Retry on primary Kimi K3.1 Pro first (or secondary NVIDIA key if configured), then failover to Mistral Large 4 / Nemotron Ultra.
 		c.FallbackModels = []string{
-			"nvidia/nemotron-3-ultra-550b-a55b",
-			"mistralai/mistral-large-4-1t-a52b",
 			"moonshotai/kimi-k3.1-pro",
+			"mistralai/mistral-large-4-1t-a52b",
+			"nvidia/nemotron-3-ultra-550b-a55b",
 		}
 	}
 	for _, fb := range e.cfg.FallbackProviders {
-		if strings.EqualFold(fb.Provider, provider) && fb.BaseURL == baseURL {
+		if strings.EqualFold(fb.Provider, provider) && fb.BaseURL == baseURL && fb.APIKey == apiKey {
 			continue
 		}
 		c.FallbackTargets = append(c.FallbackTargets, llm.ProviderTarget{

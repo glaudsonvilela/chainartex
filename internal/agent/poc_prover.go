@@ -32,7 +32,8 @@ FERRAMENTAS E SCHEMA EXATO DE "args" (OBRIGATÓRIO):
 - "read_function": {"file": "caminho/arquivo.sol", "function": "nomeDaFuncao"}
 - "test_hypothesis_foundry": {"test_name": "PoC_BugName", "solidity_code": "// SPDX-License-Identifier: MIT\npragma solidity ..."}
 - "run_stateful_fuzzer": {"test_name": "Fuzz_BugName", "fuzz_runs": 256, "solidity_code": "..."}
-- "conclude_unverifiable": {"reason": "Explicação técnica objetiva de por que não pôde ser compilado/reproduzido no sandbox offline."}
+- "test_on_anvil_fork": {"test_name": "Fork_BugName", "chain_or_rpc": "base|arbitrum|bsc|ethereum|optimism|polygon|https://...", "solidity_code": "// SPDX-License-Identifier: MIT\npragma solidity ..."}
+- "conclude_unverifiable": {"reason": "Explicação técnica objetiva de por que não pôde ser compilado/reproduzido."}
 
 Responda ESTRITAMENTE com UM objeto JSON válido:
 {"thought": "Análise do contrato/erro de compilação e plano da prova Solidity.", "action": "...", "args": {...}}`
@@ -191,15 +192,24 @@ func (e *Engine) RunPoCProverWorker(
 				guard.RecordFileRead(fArg)
 			}
 
-		case "test_hypothesis_foundry", "run_stateful_fuzzer":
+		case "test_hypothesis_foundry", "run_stateful_fuzzer", "test_on_anvil_fork":
 			result.Attempted = true
 			testName := sanitizeTestName(strArgAny(step.Args, "test_name", "name", "testName"))
 			solCode := strArgAny(step.Args, "solidity_code", "code", "solidity", "test_code")
 			mode := "unit"
 			fuzzRuns := 0
+			forkURL := ""
 			if action == "run_stateful_fuzzer" {
 				mode = "fuzz_stateful"
 				fuzzRuns = intArgAny(step.Args, 256, "fuzz_runs", "runs")
+			} else if action == "test_on_anvil_fork" || strings.HasPrefix(sess.TargetPath, "addr:") {
+				mode = "anvil_fork"
+				forkSpec := strArgAny(step.Args, "chain_or_rpc", "fork_url", "chain")
+				if forkSpec == "" && strings.Contains(sess.TargetPath, "@") {
+					parts := strings.SplitN(sess.TargetPath, "@", 2)
+					forkSpec = parts[1]
+				}
+				forkURL, _ = evm.ResolveChainRPC(forkSpec, e.cfg.DefaultRPCURL)
 			}
 			if err := ValidateFoundryCode(solCode); err != nil {
 				obs = err.Error()
@@ -213,6 +223,7 @@ func (e *Engine) RunPoCProverWorker(
 					SolidityCode:  solCode,
 					Mode:          mode,
 					FuzzRuns:      fuzzRuns,
+					ForkURL:       forkURL,
 				})
 				result.Compiled = res.Compiled
 				result.Passed = res.Passed
@@ -347,7 +358,7 @@ func (e *Engine) RunFinalVerificationAndJudgePhase(
 		// Run PoC-Prover for up to top 3 Critical/High/Medium unverified findings that were NOT already attempted inline!
 		sevLow := strings.ToLower(f.Severity)
 		if !alreadyVerified && !alreadyAttempted && proverBudgetCount < 3 && (sevLow == "critical" || sevLow == "high" || sevLow == "medium") {
-			if guard.VerificationBudgetRemaining() >= 12000 && len(files) > 0 {
+			if guard.VerificationBudgetRemaining() >= 12000 && (len(files) > 0 || strings.HasPrefix(sess.TargetPath, "addr:")) {
 				proverBudgetCount++
 				f.Evidence["poc_attempted"] = true
 				pocRes := e.RunPoCProverWorker(ctx, sess, repoDir, client, guard, f, files, hierarchy)

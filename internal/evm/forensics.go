@@ -296,6 +296,8 @@ func fetchSourcifySources(ctx context.Context, chainID int64, addr, outDir strin
 	if err != nil {
 		return nil, err
 	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) ChainArtex/2.0")
+	req.Header.Set("Accept", "application/json")
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -424,6 +426,8 @@ func fetchBlockscoutSources(ctx context.Context, chainID int64, addr, outDir str
 	if err != nil {
 		return nil, err
 	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+	req.Header.Set("Accept", "application/json")
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -483,6 +487,8 @@ func fetchRoutescanSources(ctx context.Context, chainID int64, addr, outDir stri
 	if err != nil {
 		return nil, err
 	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+	req.Header.Set("Accept", "application/json")
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -507,15 +513,37 @@ func fetchRoutescanSources(ctx context.Context, chainID int64, addr, outDir stri
 	}
 	srcDir := filepath.Join(outDir, "src")
 	_ = os.MkdirAll(srcDir, 0755)
-	name := strings.TrimSpace(parsed.Result[0].ContractName)
-	if name == "" {
-		name = "Contract"
+	var saved []string
+	if strings.HasPrefix(rawSrc, "{{") && strings.HasSuffix(rawSrc, "}}") {
+		inner := rawSrc[1 : len(rawSrc)-1]
+		var std struct {
+			Sources map[string]struct {
+				Content string `json:"content"`
+			} `json:"sources"`
+		}
+		if err := json.Unmarshal([]byte(inner), &std); err == nil {
+			for k, v := range std.Sources {
+				if strings.HasSuffix(k, ".sol") {
+					dest := filepath.Join(srcDir, filepath.Base(k))
+					if err := os.WriteFile(dest, []byte(v.Content), 0644); err == nil {
+						saved = append(saved, dest)
+					}
+				}
+			}
+		}
 	}
-	dest := filepath.Join(srcDir, name+".sol")
-	if err := os.WriteFile(dest, []byte(rawSrc), 0644); err != nil {
-		return nil, err
+	if len(saved) == 0 {
+		name := strings.TrimSpace(parsed.Result[0].ContractName)
+		if name == "" {
+			name = "Contract"
+		}
+		dest := filepath.Join(srcDir, name+".sol")
+		if err := os.WriteFile(dest, []byte(rawSrc), 0644); err != nil {
+			return nil, err
+		}
+		saved = append(saved, dest)
 	}
-	return []string{dest}, nil
+	return saved, nil
 }
 
 func analyzeBytecode(ctx context.Context, hexCode, addr, rpcURL, heimdallBin string, runDecompiler bool) BytecodeReport {

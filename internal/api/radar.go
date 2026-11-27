@@ -79,13 +79,15 @@ func BuildRadarAuditObjective(c evm.RadarCandidate) string {
 			b.WriteString("  * " + sel + "\n")
 		}
 	}
-	b.WriteString("\nDIRETRIZES DE AUDITORIA E EXPLORAÇÃO:\n" +
+	b.WriteString("\nDIRETRIZES DE AUDITORIA E EXPLORAÇÃO (PADRÃO MILITAR FAIL-CLOSED):\n" +
 		"1. Inspecione o contrato on-chain (`inspect_onchain_contract`), baixe o código verificado ou decompile o bytecode com Heimdall (`decompile_heimdall`).\n" +
-		"2. Verifique também a pool de liquidez (`" + c.PoolAddress + "`) e contratos periféricos conectados (Staking, Vault, Router, FeeReceiver ou Deployer).\n" +
-		"3. Priorize falhas de nível HIGH/CRITICAL que permitam drenar fundos reais ou reservas da pool ($" + fmt.Sprintf("%.0f", c.LiquidityUSD) + " USD): " +
+		"2. Verifique também a pool de liquidez (`" + c.PoolAddress + "`) e contratos periféricos conectados (Staking, Vault, Router, Hook, FeeReceiver ou Deployer).\n" +
+		"3. ATENÇÃO A TEMPLATES CONHECIDOS (Doppler / Uniswap V4 Lockers / Clanker / ERC20Votes): se a pool for um hook ou locker padrão onde `onlyOwner`, `lockPool`, `exitLiquidity` ou `mintInflation` estão corretamente protegidos on-chain, NÃO perca dezenas de turnos tentando raspar HTML ou forçar funções admin bloqueadas; valide rapidamente com `call_view_function` / `test_on_anvil_fork` e conclua (`finish`) com `objective_met=true` demonstrando a evidência técnica de que o contrato é seguro contra roubo externo.\n" +
+		"4. Em código Solidity para `test_on_anvil_fork`, use SEMPRE endereços totalmente em minúsculas (`0x...` lowercase) para evitar erro de checksum `Error (9429)` do Solc.\n" +
+		"5. Priorize falhas de nível HIGH/CRITICAL que permitam drenar fundos reais ou reservas da pool ($" + fmt.Sprintf("%.0f", c.LiquidityUSD) + " USD): " +
 		"manipulação direta de reservas (`burn`/`skim`/`sync` na pool), callbacks de swap/flash-loan sem validação de `msg.sender`, UUPS/initialize desprotegido, " +
 		"falha de controle de acesso em `execute`/`withdraw`, ou erro matemático de reward/share.\n" +
-		"4. Comprove qualquer vulnerabilidade em fork real (`anvil_fork` na rede `" + c.Chain + "`) medindo lucro líquido positivo na mesma moeda base (WETH/USDC/USDT/WBNB) no mesmo bloco, sem usar `vm.warp`/`vm.roll` artificial.")
+		"6. Comprove qualquer vulnerabilidade em fork real (`test_on_anvil_fork` na rede `" + c.Chain + "`) medindo lucro líquido positivo na mesma moeda base (WETH/USDC/USDT/WBNB) no mesmo bloco, sem usar `vm.warp`/`vm.roll` artificial e sem `vm.mockCall`/`vm.store`.")
 	return b.String()
 }
 
@@ -294,7 +296,7 @@ func (s *Server) runRadarAutoPilotTick(ctx context.Context, filter evm.RadarFilt
 		if already {
 			continue
 		}
-		hm := false // Bounded deep audit per auto-discovered contract so Auto-Pilot can cycle through fresh deployments
+		hm := true // Always run in Continuous Hunt mode so Radar missions never pause mid-investigation due to turn/token caps
 		_, _ = s.launchRadarCandidateAudit(cand, &hm)
 		break
 	}

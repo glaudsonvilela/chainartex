@@ -44,6 +44,20 @@ func (c *Client) chatPrepared(ctx context.Context, messages []Message) (resp Res
 	targets = append(targets, primaryTarget)
 	if c.Provider != "anthropic" {
 		seen := map[string]bool{c.Model: true}
+		// Include backup API keys on the same provider (e.g. multiple NVIDIA NIM keys) FIRST so a 429 on key #1 immediately retries the same primary model (Kimi K3.1 Pro) on key #2!
+		for _, fb := range c.FallbackTargets {
+			if strings.EqualFold(fb.Provider, c.Provider) && strings.TrimSpace(fb.APIKey) != "" && fb.APIKey != c.APIKey {
+				t := primaryTarget
+				t.APIKey = strings.TrimSpace(fb.APIKey)
+				if strings.TrimSpace(fb.Model) != "" {
+					t.Model = strings.TrimSpace(fb.Model)
+				}
+				if strings.TrimSpace(fb.ReasoningEffort) != "" {
+					t.ReasoningEffort = strings.TrimSpace(fb.ReasoningEffort)
+				}
+				targets = append(targets, t)
+			}
+		}
 		for _, model := range c.FallbackModels {
 			model = strings.TrimSpace(model)
 			if model != "" && !seen[model] {

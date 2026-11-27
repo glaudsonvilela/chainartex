@@ -658,6 +658,18 @@ func enrichCandidateOnChainRisk(ctx context.Context, cand *RadarCandidate) {
 	sort.Strings(dangerSels)
 	cand.DangerSelectors = dangerSels
 
+	// Detect standard Clanker / Doppler ERC20Votes + Permit launchpad token template
+	// (clock() 0x91ddadf4 + CLOCK_MODE() 0x4bf5d7e9 + burn() 0x42966c68 + transferOwnership 0xf2fde38b without custom vault/callback selectors)
+	isStandardVotesLaunchpad := selSet["0x91ddadf4"] && selSet["0x4bf5d7e9"] && cand.CodeSizeBytes >= 9800 && cand.CodeSizeBytes <= 10500 &&
+		!selSet["0x10d1e85c"] && !selSet["0xfa461e33"] && !selSet["0x23e30c8b"] && !selSet["0x3659cfe6"] && !selSet["0x1cff79cd"]
+	if isStandardVotesLaunchpad {
+		score -= 32
+		signals = append(signals, "Template ERC20Votes Launchpad Padrão (Doppler/Clanker — menor probabilidade de bug customizado)")
+	}
+
+	if score < 10 {
+		score = 10
+	}
 	if score > 99 {
 		score = 99
 	}

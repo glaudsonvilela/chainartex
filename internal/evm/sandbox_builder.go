@@ -166,7 +166,8 @@ depth = 15
 	relTest := filepath.Join(testBaseDir, opts.TestName+".t.sol")
 	absTest := filepath.Join(sandboxDir, relTest)
 	_ = os.MkdirAll(filepath.Dir(absTest), 0755)
-	if err := os.WriteFile(absTest, []byte(opts.SolidityCode), 0644); err != nil {
+	normalizedCode := normalizeSolidityAddresses(opts.SolidityCode)
+	if err := os.WriteFile(absTest, []byte(normalizedCode), 0644); err != nil {
 		res.Output = err.Error()
 		return res
 	}
@@ -308,4 +309,44 @@ func stageRepoPreserveDependencies(src, dst string) error {
 		}
 		return os.WriteFile(filepath.Join(dst, rel), b, 0644)
 	})
+}
+
+// normalizeSolidityAddresses lowercases any mixed-case 40-hex-char Ethereum address literals in generated Solidity test code
+// so Solc 0.8+ never fails with "Error (9429): This looks like an address but has an invalid checksum".
+func normalizeSolidityAddresses(code string) string {
+	var out strings.Builder
+	out.Grow(len(code))
+	i := 0
+	for i < len(code) {
+		if i+42 <= len(code) && code[i] == '0' && (code[i+1] == 'x' || code[i+1] == 'X') {
+			prevOK := i == 0 || !isHexOrIdentChar(code[i-1])
+			nextOK := i+42 == len(code) || !isHexOrIdentChar(code[i+42])
+			if prevOK && nextOK && isAllHex40(code[i+2:i+42]) {
+				out.WriteString("0x")
+				out.WriteString(strings.ToLower(code[i+2 : i+42]))
+				i += 42
+				continue
+			}
+		}
+		out.WriteByte(code[i])
+		i++
+	}
+	return out.String()
+}
+
+func isAllHex40(s string) bool {
+	if len(s) != 40 {
+		return false
+	}
+	for i := 0; i < 40; i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
+func isHexOrIdentChar(c byte) bool {
+	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
 }

@@ -45,10 +45,17 @@ func (e *Engine) toolRunTerminal(ctx context.Context, workDir, command, cwd stri
 	defer logFile.Close()
 	runCtx, cancel := context.WithTimeout(ctx, time.Duration(seconds)*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(runCtx, "/bin/bash", "-o", "pipefail", "-c", command)
+	cmd := exec.CommandContext(runCtx, "/bin/bash", "-c", command)
 	cmd.Dir = cwd
 	// Tools do not need the model provider's credentials in their environment.
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "LANG=C.UTF-8", "DEBIAN_FRONTEND=noninteractive", "TERM=dumb"}
+	cmd.Env = []string{
+		"PATH=" + os.Getenv("PATH"),
+		"HOME=" + os.Getenv("HOME"),
+		"LANG=C.UTF-8",
+		"DEBIAN_FRONTEND=noninteractive",
+		"TERM=dumb",
+		"PYTHONWARNINGS=ignore",
+	}
 	cmd.Stdout, cmd.Stderr = logFile, logFile
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }

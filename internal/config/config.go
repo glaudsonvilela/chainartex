@@ -210,6 +210,17 @@ func detectFallbackProviders(primary string) []FallbackProviderConfig {
 		order = strings.Split(strings.ToLower(raw), ",")
 	}
 	var out []FallbackProviderConfig
+	// Support secondary NVIDIA NIM API keys (CHAINARTEX_LLM_API_KEY_2 / NVIDIA_API_KEY_2) for instant 429 failover
+	for _, envKey := range []string{"CHAINARTEX_LLM_API_KEY_2", "NVIDIA_API_KEY_2", "CHAINARTEX_LLM_API_KEY_3"} {
+		if extraKey := strings.TrimSpace(os.Getenv(envKey)); extraKey != "" {
+			out = append(out, FallbackProviderConfig{
+				Provider: "nvidia",
+				BaseURL:  DefaultBaseURL("nvidia"),
+				APIKey:   extraKey,
+				Model:    DefaultModel("nvidia"),
+			})
+		}
+	}
 	seen := map[string]bool{strings.ToLower(primary): true}
 	for _, p := range order {
 		p = strings.TrimSpace(p)
