@@ -387,6 +387,9 @@ func TestAntiLoopCacheBatchExecutionTerminalForgeCaptureAndMemoryLedger(t *testi
 		t.Fatalf("expected 2 batch steps parsed, got %+v (err=%v)", steps, err)
 	}
 
+	// A source declaration alone does not demonstrate execution of that contract.
+	_ = os.MkdirAll(filepath.Join(subRepo, "test"), 0755)
+	_ = os.WriteFile(filepath.Join(subRepo, "test", "MetricOmmPool.t.sol"), []byte("contract MetricOmmPoolTest { function testFuzz_Swap(uint256 a) public { MetricOmmPool p = new MetricOmmPool(); p.swap(a); assert(p.reserve() == a); } }"), 0644)
 	// Verify captureTerminalForgeRun records invariant_run and feeds 4D Execution Coverage
 	store, err := storage.Open(filepath.Join(tmpDir, "ledger.db"))
 	if err != nil {

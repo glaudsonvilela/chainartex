@@ -102,13 +102,11 @@ func ComputeMultiDimensionalCoverage(
 			solCode := strings.ToLower(fmt.Sprintf("%v", n.Evidence["solidity_code"]))
 			allEvidenceText.WriteString(" " + solCode)
 			if compiled && solCode != "" {
-				hasProp := strings.Contains(solCode, "assert") ||
-					strings.Contains(solCode, "expectrevert") ||
-					strings.Contains(solCode, "testfuzz_") ||
-					strings.Contains(solCode, "invariant_")
+				passed, _ := n.Evidence["passed"].(bool)
+				hasProp := passed && HasMeaningfulAssertion(solCode)
 				for _, c := range coreContracts {
 					cLow := strings.ToLower(c.Name)
-					if len(cLow) >= 3 && strings.Contains(solCode, cLow) {
+					if len(cLow) >= 3 && HasTargetInvocation(solCode, cLow, "") {
 						executedContracts[c.Name] = true
 						staticRead[c.Name] = true
 						if hasProp {

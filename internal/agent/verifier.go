@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"chainartex/internal/evm"
 	"chainartex/internal/graph"
 )
 
@@ -114,7 +115,9 @@ func ValidatePoCMethodology(solCode, description, impact string) (valid bool, wa
 	return true, warnings, ""
 }
 
-// ValidatePoCExecutionBinding enforces a strict cryptographic and semantic link between a finding claim
+// ValidatePoCExecutionBinding checks a persisted execution and lexical target binding.
+// It does not establish exploit semantics; independent review remains required.
+// It links a finding claim
 // and an actual Foundry execution node ("invariant_run"):
 //  1. A matching invariant_run node must exist (by explicit pocRunID or under parentID) with compiled=true and passed=true.
 //  2. Its solidity_code must contain a real assertion or revert check (assert*, expectRevert, require).
@@ -173,26 +176,15 @@ func ValidatePoCExecutionBinding(
 		if solCode == "" {
 			continue
 		}
-		if !reSolAssertion.MatchString(solCode) {
+		if !evm.HasMeaningfulAssertion(solCode) {
 			continue
 		}
-		codeLow := strings.ToLower(solCode)
-		matchesTarget := false
-		matchedSym := ""
-		if contractBase != "" && len(contractBase) >= 3 && strings.Contains(codeLow, strings.ToLower(contractBase)) {
-			matchesTarget = true
-			matchedSym = contractBase
+		if !evm.HasTargetInvocation(solCode, contractBase, fnClean) {
+			continue
 		}
-		if !matchesTarget && fnClean != "" && len(fnClean) >= 3 && strings.Contains(codeLow, strings.ToLower(fnClean)) {
-			matchesTarget = true
+		matchedSym := contractBase
+		if matchedSym == "" {
 			matchedSym = fnClean
-		}
-		if !matchesTarget && contractBase == "" && fnClean == "" {
-			matchesTarget = true
-			matchedSym = "self-contained-harness"
-		}
-		if !matchesTarget {
-			continue
 		}
 
 		if okMeth, _, methReject := ValidatePoCMethodology(solCode, claimTitle, ""); !okMeth {
@@ -203,7 +195,7 @@ func ValidatePoCExecutionBinding(
 		}
 
 		sum := sha256.Sum256([]byte(solCode))
-		codeHash := hex.EncodeToString(sum[:12])
+		codeHash := hex.EncodeToString(sum[:])
 		meta := map[string]any{
 			"poc_run_id":        run.ID,
 			"poc_target_symbol": matchedSym,
@@ -237,12 +229,12 @@ func VerifyObjectiveCompletion(
 	// 1. Block finish if any worker intents are still marked as running or explicitly need reallocation without follow-up
 	runningIntents := 0
 	for _, n := range snap.ExplorationNodes {
-		if n.Kind == "intent" && n.Status == "running" {
+		if n.Kind == "intent" && (n.Status == "running" || n.Status == "unfinished_needs_reallocation" || n.Status == "queued") {
 			runningIntents++
 		}
 	}
 	if runningIntents > 0 {
-		return false, fmt.Sprintf("Verificador Independente recusou conclusão: ainda existem %d intent(s) de workers com status 'running'.", runningIntents)
+		return false, fmt.Sprintf("Verificador Independente recusou conclusão: ainda existem %d tarefa(s) pendentes. Retome a investigação ou adie explicitamente com motivo usando defer_quest.", runningIntents)
 	}
 
 	// 2. If the summary or evidence claims a VERIFIED-POC, verify that a finding with valid PoC binding actually exists
@@ -251,7 +243,10 @@ func VerifyObjectiveCompletion(
 		verifiedCount := 0
 		for _, n := range snap.ExplorationNodes {
 			if n.Kind == "finding" && fmt.Sprintf("%v", n.Evidence["proof_status"]) == "VERIFIED-POC" {
-				verifiedCount++
+				ok, _, _ := ValidatePoCExecutionBinding(snap, evidenceString(n.Evidence, "poc_run_id"), n.ParentID, evidenceString(n.Evidence, "file"), evidenceString(n.Evidence, "function"), n.Title)
+				if ok {
+					verifiedCount++
+				}
 			}
 		}
 		if verifiedCount == 0 {
@@ -295,4 +290,9 @@ func hasLocalSolidityProject(workDir string) bool {
 		}
 	}
 	return false
+}
+
+func evidenceString(ev map[string]any, key string) string {
+	s, _ := ev[key].(string)
+	return strings.TrimSpace(s)
 }

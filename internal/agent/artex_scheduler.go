@@ -696,7 +696,7 @@ func (e *Engine) runAnchoredWorker(
 				Kind:          "finding",
 				Title:         title,
 				Description:   desc,
-				Status:        "confirmed",
+				Status:        "candidate",
 				Severity:      verdict.CalibratedSeverity,
 				Category:      cat,
 				Confidence:    verdict.Confidence,
@@ -704,7 +704,7 @@ func (e *Engine) runAnchoredWorker(
 				Evidence:      evMap,
 			}
 			_ = e.store.UpsertExplorationNode(node)
-			_ = e.store.UpsertExplorationEdge(graph.ExplorationEdge{ID: uuid.NewString(), AuditID: sess.ID, FromID: intent.ID, ToID: fID, Relation: "proves"})
+			_ = e.store.UpsertExplorationEdge(graph.ExplorationEdge{ID: uuid.NewString(), AuditID: sess.ID, FromID: intent.ID, ToID: fID, Relation: "supports"})
 
 			// ChainArtex v5 Inline PoC-Prover: immediately prove Critical/High findings using the heavy model + dedicated Verification Reserve!
 			if !hasCompiledPoC && (sev == "critical" || sev == "high") && guard.VerificationBudgetRemaining() >= 25000 && len(files) > 0 && !guard.StopRequested() {

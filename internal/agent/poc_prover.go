@@ -318,7 +318,7 @@ func (e *Engine) RunFinalVerificationAndJudgePhase(
 
 	var findings []graph.ExplorationNode
 	for _, n := range snap.ExplorationNodes {
-		if n.Kind == "finding" && n.Status == "confirmed" {
+		if n.Kind == "finding" && (n.Status == "confirmed" || n.Status == "candidate" || n.Status == "review_unavailable") {
 			findings = append(findings, n)
 		}
 	}
@@ -413,7 +413,7 @@ func (e *Engine) RunFinalVerificationAndJudgePhase(
 			if snapNow, sErr := e.store.GetAuditSnapshot(sess.ID); sErr == nil {
 				for i := len(snapNow.ExplorationNodes) - 1; i >= 0; i-- {
 					rn := snapNow.ExplorationNodes[i]
-					if rn.Kind == "invariant_run" && boolFromEvidence(rn.Evidence, "passed") {
+					if rn.Kind == "invariant_run" && rn.ID == evidenceString(f.Evidence, "poc_run_id") && boolFromEvidence(rn.Evidence, "passed") {
 						if sc := strings.TrimSpace(fmt.Sprintf("%v", rn.Evidence["solidity_code"])); sc != "" && sc != "<nil>" {
 							f.Evidence["poc_code"] = sc
 							if okM, _, mRej := ValidatePoCMethodology(sc, f.Description, fmt.Sprintf("%v", f.Evidence["impact"])); !okM {
@@ -455,6 +455,7 @@ func (e *Engine) RunFinalVerificationAndJudgePhase(
 			refutedByJudge++
 			statusTag = "REJEITADO PELO JUIZ"
 		} else {
+			f.Status = "confirmed"
 			approvedFindings++
 		}
 		_ = e.store.UpsertExplorationNode(f)

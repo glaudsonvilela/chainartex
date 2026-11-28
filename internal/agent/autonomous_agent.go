@@ -318,789 +318,790 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 				obs = e.toolRunTerminal(ctx, workDir, cmdStr, cwdStr, int(seconds))
 				captureTerminalForgeRun(e.store, sess.ID, goalID, workDir, cmdStr, cwdStr, obs)
 				_, _ = e.postChat(sess.ID, "tool", "terminal", "tool_card", "Terminal da VM", truncateText(obs, 2400), nil)
-		case "search_web", "read_web_page", "search_protocols":
-			switch action {
-			case "search_web":
-				obs = e.toolSearchWeb(ctx, strArg(step.Args, "query"))
-			case "read_web_page":
-				obs = e.toolReadWebPage(ctx, strArg(step.Args, "url"))
-			case "search_protocols":
-				obs = e.toolSearchProtocols(ctx, strArg(step.Args, "query"))
-			}
-			_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", action, truncateText(obs, 2400), nil)
-		case "describe_tools":
-			obs = describePlannerTools(step.Args)
-		case "inspect_onchain_contract":
-			addr := strArg(step.Args, "address")
-			rpcURL, _ := evm.ResolveChainRPC(strArg(step.Args, "chain_or_rpc"), e.cfg.DefaultRPCURL)
-			cRep, err := evm.InspectContractOnChain(ctx, addr, rpcURL, workDir, e.cfg.EtherscanAPIKey, "")
-			if err != nil {
-				obs = "Erro inspect_onchain_contract: " + err.Error()
-			} else {
-				mainID := fmt.Sprintf("%s:onchain:%s", sess.ID, cRep.Address)
-				_ = e.store.UpsertAssetNode(graph.AssetNode{ID: mainID, AuditID: sess.ID, Type: "contract", Name: "OnChain " + shortHex(cRep.Address), FilePath: cRep.Address})
-				if cRep.Proxy.Implementation != "" {
-					implID := fmt.Sprintf("%s:onchain:%s", sess.ID, cRep.Proxy.Implementation)
-					_ = e.store.UpsertAssetNode(graph.AssetNode{ID: implID, AuditID: sess.ID, Type: "contract", Name: "Impl " + shortHex(cRep.Proxy.Implementation), FilePath: cRep.Proxy.Implementation})
-					_ = e.store.UpsertAssetEdge(graph.AssetEdge{ID: uuid.NewString(), AuditID: sess.ID, SourceID: mainID, TargetID: implID, Relation: "upgrades_to"})
+			case "search_web", "read_web_page", "search_protocols":
+				switch action {
+				case "search_web":
+					obs = e.toolSearchWeb(ctx, strArg(step.Args, "query"))
+				case "read_web_page":
+					obs = e.toolReadWebPage(ctx, strArg(step.Args, "url"))
+				case "search_protocols":
+					obs = e.toolSearchProtocols(ctx, strArg(step.Args, "query"))
 				}
-				obs = fmt.Sprintf("Address=%s ChainID=%d IsContract=%v BalanceWei=%s\nProxy=%v (Impl=%s Admin=%s Beacon=%s)\nSourceProvider=%s StagedDir=%s Files=%d\n%s",
-					cRep.Address, cRep.ChainID, cRep.IsContract, cRep.ETHBalanceWei, cRep.Proxy.IsProxy, cRep.Proxy.Implementation, cRep.Proxy.Admin, cRep.Proxy.Beacon, cRep.SourceProvider, cRep.StagedDir, len(cRep.StagedFiles), evm.FormatBytecodeSummary(cRep.Bytecode))
-				recordFact("recon", fmt.Sprintf("OnChain %s (%d bytes, proxy=%v)", shortHex(cRep.Address), cRep.Bytecode.CodeSizeBytes, cRep.Proxy.IsProxy), obs, mainID)
-				if e.store != nil {
-					proxyType := ""
-					if cRep.Proxy.IsProxy {
-						proxyType = "eip1967"
+				_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", action, truncateText(obs, 2400), nil)
+			case "describe_tools":
+				obs = describePlannerTools(step.Args)
+			case "inspect_onchain_contract":
+				addr := strArg(step.Args, "address")
+				rpcURL, _ := evm.ResolveChainRPC(strArg(step.Args, "chain_or_rpc"), e.cfg.DefaultRPCURL)
+				cRep, err := evm.InspectContractOnChain(ctx, addr, rpcURL, workDir, e.cfg.EtherscanAPIKey, "")
+				if err != nil {
+					obs = "Erro inspect_onchain_contract: " + err.Error()
+				} else {
+					mainID := fmt.Sprintf("%s:onchain:%s", sess.ID, cRep.Address)
+					_ = e.store.UpsertAssetNode(graph.AssetNode{ID: mainID, AuditID: sess.ID, Type: "contract", Name: "OnChain " + shortHex(cRep.Address), FilePath: cRep.Address})
+					if cRep.Proxy.Implementation != "" {
+						implID := fmt.Sprintf("%s:onchain:%s", sess.ID, cRep.Proxy.Implementation)
+						_ = e.store.UpsertAssetNode(graph.AssetNode{ID: implID, AuditID: sess.ID, Type: "contract", Name: "Impl " + shortHex(cRep.Proxy.Implementation), FilePath: cRep.Proxy.Implementation})
+						_ = e.store.UpsertAssetEdge(graph.AssetEdge{ID: uuid.NewString(), AuditID: sess.ID, SourceID: mainID, TargetID: implID, Relation: "upgrades_to"})
 					}
-					_ = e.store.UpsertProtocolRecord(graph.ProtocolRecord{
-						ProtocolName:   sess.Name,
-						Chain:          strArg(step.Args, "chain_or_rpc"),
-						ChainID:        cRep.ChainID,
-						Address:        cRep.Address,
-						Role:           "contract",
-						ProxyType:      proxyType,
-						Implementation: cRep.Proxy.Implementation,
-						SourceProvider: cRep.SourceProvider,
-						Verified:       cRep.VerifiedSource,
-						Metadata: map[string]any{
-							"admin":  cRep.Proxy.Admin,
-							"beacon": cRep.Proxy.Beacon,
-						},
-					})
+					obs = fmt.Sprintf("Address=%s ChainID=%d IsContract=%v BalanceWei=%s\nProxy=%v (Impl=%s Admin=%s Beacon=%s)\nSourceProvider=%s StagedDir=%s Files=%d\n%s",
+						cRep.Address, cRep.ChainID, cRep.IsContract, cRep.ETHBalanceWei, cRep.Proxy.IsProxy, cRep.Proxy.Implementation, cRep.Proxy.Admin, cRep.Proxy.Beacon, cRep.SourceProvider, cRep.StagedDir, len(cRep.StagedFiles), evm.FormatBytecodeSummary(cRep.Bytecode))
+					recordFact("recon", fmt.Sprintf("OnChain %s (%d bytes, proxy=%v)", shortHex(cRep.Address), cRep.Bytecode.CodeSizeBytes, cRep.Proxy.IsProxy), obs, mainID)
+					if e.store != nil {
+						proxyType := ""
+						if cRep.Proxy.IsProxy {
+							proxyType = "eip1967"
+						}
+						_ = e.store.UpsertProtocolRecord(graph.ProtocolRecord{
+							ProtocolName:   sess.Name,
+							Chain:          strArg(step.Args, "chain_or_rpc"),
+							ChainID:        cRep.ChainID,
+							Address:        cRep.Address,
+							Role:           "contract",
+							ProxyType:      proxyType,
+							Implementation: cRep.Proxy.Implementation,
+							SourceProvider: cRep.SourceProvider,
+							Verified:       cRep.VerifiedSource,
+							Metadata: map[string]any{
+								"admin":  cRep.Proxy.Admin,
+								"beacon": cRep.Proxy.Beacon,
+							},
+						})
+					}
 				}
-			}
-			_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "On-Chain Inspection ("+shortHex(addr)+")", truncateText(obs, 1400), nil)
+				_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "On-Chain Inspection ("+shortHex(addr)+")", truncateText(obs, 1400), nil)
 
-		case "call_view_function":
-			addr := strArg(step.Args, "address")
-			sig := strArg(step.Args, "signature")
-			rpcURL, _ := evm.ResolveChainRPC(strArg(step.Args, "chain_or_rpc"), e.cfg.DefaultRPCURL)
-			var fnArgs []string
-			if rawArgs, ok := step.Args["args"].([]any); ok {
-				for _, a := range rawArgs {
-					fnArgs = append(fnArgs, fmt.Sprintf("%v", a))
+			case "call_view_function":
+				addr := strArg(step.Args, "address")
+				sig := strArg(step.Args, "signature")
+				rpcURL, _ := evm.ResolveChainRPC(strArg(step.Args, "chain_or_rpc"), e.cfg.DefaultRPCURL)
+				var fnArgs []string
+				if rawArgs, ok := step.Args["args"].([]any); ok {
+					for _, a := range rawArgs {
+						fnArgs = append(fnArgs, fmt.Sprintf("%v", a))
+					}
 				}
-			}
-			obs = e.toolCastCall(ctx, addr, sig, fnArgs, rpcURL)
-			recordFact("recon", fmt.Sprintf("cast call %s.%s", shortHex(addr), sig), obs, "")
-			_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", fmt.Sprintf("cast call %s.%s", shortHex(addr), sig), obs, nil)
+				obs = e.toolCastCall(ctx, addr, sig, fnArgs, rpcURL)
+				recordFact("recon", fmt.Sprintf("cast call %s.%s", shortHex(addr), sig), obs, "")
+				_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", fmt.Sprintf("cast call %s.%s", shortHex(addr), sig), obs, nil)
 
-		case "query_onchain_storage":
-			addr := strArg(step.Args, "address")
-			slot := strArg(step.Args, "slot")
-			rpcURL, _ := evm.ResolveChainRPC(strArg(step.Args, "chain_or_rpc"), e.cfg.DefaultRPCURL)
-			rpc := evm.NewRPCClient(rpcURL)
-			val, err := rpc.GetStorageAt(ctx, addr, slot)
-			if err != nil {
-				obs = "Erro RPC: " + err.Error()
-			} else {
-				obs = fmt.Sprintf("Storage[%s][%s] = %s", addr, slot, val)
-			}
-			_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "query_onchain_storage", obs, nil)
-
-		case "decompile_heimdall":
-			addr := strArg(step.Args, "address")
-			rpcURL, _ := evm.ResolveChainRPC(strArg(step.Args, "chain_or_rpc"), e.cfg.DefaultRPCURL)
-			obs = e.toolHeimdallDecompile(ctx, addr, rpcURL, workDir)
-			recordFact("static", "Heimdall Decompile "+shortHex(addr), obs, "")
-			_, _ = e.postChat(sess.ID, "tool", "static", "tool_card", "Heimdall Decompiler ("+shortHex(addr)+")", truncateText(obs, 1400), nil)
-
-		case "investigate_tx":
-			txHash := strArg(step.Args, "tx_hash")
-			rpcURL, _ := evm.ResolveChainRPC(strArg(step.Args, "chain_or_rpc"), e.cfg.DefaultRPCURL)
-			txRep, fNodes, fEdges, err := evm.InvestigateTransaction(ctx, sess.ID, txHash, rpcURL, e.cfg.FoundryBinDir)
-			if err != nil {
-				obs = "Erro investigate_tx: " + err.Error()
-			} else {
-				for _, n := range fNodes {
-					_ = e.store.UpsertAssetNode(n)
+			case "query_onchain_storage":
+				addr := strArg(step.Args, "address")
+				slot := strArg(step.Args, "slot")
+				rpcURL, _ := evm.ResolveChainRPC(strArg(step.Args, "chain_or_rpc"), e.cfg.DefaultRPCURL)
+				rpc := evm.NewRPCClient(rpcURL)
+				val, err := rpc.GetStorageAt(ctx, addr, slot)
+				if err != nil {
+					obs = "Erro RPC: " + err.Error()
+				} else {
+					obs = fmt.Sprintf("Storage[%s][%s] = %s", addr, slot, val)
 				}
-				for _, ed := range fEdges {
+				_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "query_onchain_storage", obs, nil)
+
+			case "decompile_heimdall":
+				addr := strArg(step.Args, "address")
+				rpcURL, _ := evm.ResolveChainRPC(strArg(step.Args, "chain_or_rpc"), e.cfg.DefaultRPCURL)
+				obs = e.toolHeimdallDecompile(ctx, addr, rpcURL, workDir)
+				recordFact("static", "Heimdall Decompile "+shortHex(addr), obs, "")
+				_, _ = e.postChat(sess.ID, "tool", "static", "tool_card", "Heimdall Decompiler ("+shortHex(addr)+")", truncateText(obs, 1400), nil)
+
+			case "investigate_tx":
+				txHash := strArg(step.Args, "tx_hash")
+				rpcURL, _ := evm.ResolveChainRPC(strArg(step.Args, "chain_or_rpc"), e.cfg.DefaultRPCURL)
+				txRep, fNodes, fEdges, err := evm.InvestigateTransaction(ctx, sess.ID, txHash, rpcURL, e.cfg.FoundryBinDir)
+				if err != nil {
+					obs = "Erro investigate_tx: " + err.Error()
+				} else {
+					for _, n := range fNodes {
+						_ = e.store.UpsertAssetNode(n)
+					}
+					for _, ed := range fEdges {
+						_ = e.store.UpsertAssetEdge(ed)
+					}
+					obs = fmt.Sprintf("Tx=%s Block=#%d Status=%s Gas=%d Transfers=%d Swaps=%d\nBalanceDeltas=%v\nAnomalies=%v\nCastTrace:\n%s",
+						txRep.TxHash, txRep.BlockNumber, txRep.Status, txRep.GasUsed, len(txRep.Transfers), txRep.SwapEvents, txRep.BalanceDeltas, txRep.Anomalies, truncateText(txRep.CastTrace, 3500))
+					recordFact("recon", fmt.Sprintf("Tx #%d (%d transfers, %d swaps)", txRep.BlockNumber, len(txRep.Transfers), txRep.SwapEvents), obs, "")
+				}
+				_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "Tx Forensics ("+shortHex(txHash)+")", truncateText(obs, 1400), nil)
+
+			case "list_github_org_repos":
+				org := strArg(step.Args, "org")
+				obs = e.toolListGitHubOrgRepos(ctx, org)
+				_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "GitHub Org Repos: "+org, obs, nil)
+
+			case "search_github":
+				q := strArg(step.Args, "query")
+				obs = e.toolSearchGitHub(ctx, q)
+				_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "GitHub Search: "+q, obs, nil)
+
+			case "git_clone_repo":
+				repoURL := strArg(step.Args, "repo_url")
+				subdir := sanitizeTestName(strArg(step.Args, "subdir"))
+				if subdir == "HypothesisCheck" || subdir == "" {
+					subdir = "cloned_repo"
+				}
+				obs = e.toolGitClone(ctx, sess.ID, repoURL, workDir, subdir)
+				recordFact("recon", "Cloned "+subdir, obs, "")
+				_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "Git Clone → "+subdir, truncateText(obs, 1400), nil)
+
+			case "analyze_state_coupling":
+				sub := strArg(step.Args, "subdir")
+				target := workDir
+				if sub != "" {
+					if p, err := ValidateReadPath(workDir, sub); err == nil {
+						target = p
+					}
+				}
+				cFiles, _ := evm.LoadSolidityFiles(target)
+				cContracts, _, _ := evm.BuildProtocolGraph(sess.ID, cFiles)
+				entries := evm.ExtractStateCouplingMatrix(cContracts)
+				obs = evm.FormatStateCouplingReport(entries, 30)
+				recordFact("recon", fmt.Sprintf("State Coupling Matrix (%d variáveis acopladas)", len(entries)), obs, "")
+				_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", fmt.Sprintf("State Coupling Matrix (%d variáveis críticas)", len(entries)), truncateText(obs, 1800), nil)
+
+			case "analyze_callbacks_and_calls":
+				sub := strArg(step.Args, "subdir")
+				target := workDir
+				if sub != "" {
+					if p, err := ValidateReadPath(workDir, sub); err == nil {
+						target = p
+					}
+				}
+				cFiles, _ := evm.LoadSolidityFiles(target)
+				cContracts, _, _ := evm.BuildProtocolGraph(sess.ID, cFiles)
+				surfaces, crossEdges := evm.ExtractCallAndCallbackGraph(sess.ID, cContracts)
+				for _, ed := range crossEdges {
 					_ = e.store.UpsertAssetEdge(ed)
 				}
-				obs = fmt.Sprintf("Tx=%s Block=#%d Status=%s Gas=%d Transfers=%d Swaps=%d\nBalanceDeltas=%v\nAnomalies=%v\nCastTrace:\n%s",
-					txRep.TxHash, txRep.BlockNumber, txRep.Status, txRep.GasUsed, len(txRep.Transfers), txRep.SwapEvents, txRep.BalanceDeltas, txRep.Anomalies, truncateText(txRep.CastTrace, 3500))
-				recordFact("recon", fmt.Sprintf("Tx #%d (%d transfers, %d swaps)", txRep.BlockNumber, len(txRep.Transfers), txRep.SwapEvents), obs, "")
-			}
-			_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "Tx Forensics ("+shortHex(txHash)+")", truncateText(obs, 1400), nil)
+				obs = evm.FormatCallbackGraphReport(surfaces, len(crossEdges))
+				recordFact("recon", fmt.Sprintf("Callback & Cross-Contract Graph (%d superfícies, %d calls)", len(surfaces), len(crossEdges)), obs, "")
+				_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", fmt.Sprintf("Callback & Cross-Contract Map (%d superfícies)", len(surfaces)), truncateText(obs, 1800), nil)
 
-		case "list_github_org_repos":
-			org := strArg(step.Args, "org")
-			obs = e.toolListGitHubOrgRepos(ctx, org)
-			_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "GitHub Org Repos: "+org, obs, nil)
-
-		case "search_github":
-			q := strArg(step.Args, "query")
-			obs = e.toolSearchGitHub(ctx, q)
-			_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "GitHub Search: "+q, obs, nil)
-
-		case "git_clone_repo":
-			repoURL := strArg(step.Args, "repo_url")
-			subdir := sanitizeTestName(strArg(step.Args, "subdir"))
-			if subdir == "HypothesisCheck" || subdir == "" {
-				subdir = "cloned_repo"
-			}
-			obs = e.toolGitClone(ctx, sess.ID, repoURL, workDir, subdir)
-			recordFact("recon", "Cloned "+subdir, obs, "")
-			_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "Git Clone → "+subdir, truncateText(obs, 1400), nil)
-
-		case "analyze_state_coupling":
-			sub := strArg(step.Args, "subdir")
-			target := workDir
-			if sub != "" {
-				if p, err := ValidateReadPath(workDir, sub); err == nil {
-					target = p
-				}
-			}
-			cFiles, _ := evm.LoadSolidityFiles(target)
-			cContracts, _, _ := evm.BuildProtocolGraph(sess.ID, cFiles)
-			entries := evm.ExtractStateCouplingMatrix(cContracts)
-			obs = evm.FormatStateCouplingReport(entries, 30)
-			recordFact("recon", fmt.Sprintf("State Coupling Matrix (%d variáveis acopladas)", len(entries)), obs, "")
-			_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", fmt.Sprintf("State Coupling Matrix (%d variáveis críticas)", len(entries)), truncateText(obs, 1800), nil)
-
-		case "analyze_callbacks_and_calls":
-			sub := strArg(step.Args, "subdir")
-			target := workDir
-			if sub != "" {
-				if p, err := ValidateReadPath(workDir, sub); err == nil {
-					target = p
-				}
-			}
-			cFiles, _ := evm.LoadSolidityFiles(target)
-			cContracts, _, _ := evm.BuildProtocolGraph(sess.ID, cFiles)
-			surfaces, crossEdges := evm.ExtractCallAndCallbackGraph(sess.ID, cContracts)
-			for _, ed := range crossEdges {
-				_ = e.store.UpsertAssetEdge(ed)
-			}
-			obs = evm.FormatCallbackGraphReport(surfaces, len(crossEdges))
-			recordFact("recon", fmt.Sprintf("Callback & Cross-Contract Graph (%d superfícies, %d calls)", len(surfaces), len(crossEdges)), obs, "")
-			_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", fmt.Sprintf("Callback & Cross-Contract Map (%d superfícies)", len(surfaces)), truncateText(obs, 1800), nil)
-
-		case "get_coverage_map":
-			sub := strArgAny(step.Args, "subdir")
-			target := workDir
-			if sub != "" {
-				if p, err := ValidateReadPath(workDir, sub); err == nil {
-					target = p
-				}
-			}
-			cFiles, _ := evm.LoadSolidityFiles(target)
-			cContracts, _, _ := evm.BuildProtocolGraph(sess.ID, cFiles)
-			surfaces, _ := evm.ExtractCallAndCallbackGraph(sess.ID, cContracts)
-			snap, _ := e.store.GetAuditSnapshot(sess.ID)
-			readMap := guard.ReadFilesSnapshot()
-			cov := evm.ComputeHonestSubsystemCoverage(cContracts, snap.ExplorationNodes, readMap)
-			mc := evm.ComputeMultiDimensionalCoverage(cContracts, snap.ExplorationNodes, readMap)
-			obs = evm.FormatMultiDimensionalCoverage(mc) + "\n" + evm.FormatSubsystemCoverageWithRisks(cov, surfaces, readMap)
-			_, _ = e.postChat(sess.ID, "tool", "planner", "tool_card", "Subsystem & Multi-Dimensional Coverage Map", obs, nil)
-
-		case "get_contract_hierarchy":
-			sub := strArgAny(step.Args, "subdir")
-			targetDir := workDir
-			if sub != "" {
-				if p, err := ValidateReadPath(workDir, sub); err == nil {
-					targetDir = p
-				}
-			}
-			targetName := strArgAny(step.Args, "target", "contract", "file", "path", "file_path")
-			fnName := strArgAny(step.Args, "function", "fn", "symbol")
-			hFiles, _ := evm.LoadSolidityFiles(targetDir)
-			hierarchy := evm.BuildInheritanceGraph(hFiles)
-			obs = hierarchy.FormatContractHierarchy(targetName, fnName, hFiles)
-			_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", fmt.Sprintf("Contract Hierarchy (%s)", targetName), truncateText(obs, 1600), nil)
-
-		case "resolve_external_dependency":
-			sub := strArgAny(step.Args, "subdir")
-			targetDir := workDir
-			if sub != "" {
-				if p, err := ValidateReadPath(workDir, sub); err == nil {
-					targetDir = p
-				}
-			}
-			sym := strArgAny(step.Args, "symbol", "name", "contract", "interface")
-			obs = e.toolResolveExternalDependency(ctx, targetDir, sym)
-			_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "External Dependency Resolver ("+sym+")", truncateText(obs, 1600), nil)
-
-		case "verify_finding_poc":
-			fID := strArgAny(step.Args, "finding_id", "id")
-			sub := strArgAny(step.Args, "subdir")
-			targetDir := workDir
-			if sub != "" {
-				if p, err := ValidateReadPath(workDir, sub); err == nil {
-					targetDir = p
-				}
-			}
-			snap, _ := e.store.GetAuditSnapshot(sess.ID)
-			var targetNode *graph.ExplorationNode
-			for i := range snap.ExplorationNodes {
-				if snap.ExplorationNodes[i].ID == fID {
-					targetNode = &snap.ExplorationNodes[i]
-					break
-				}
-			}
-			if targetNode == nil {
-				obs = "finding_id não encontrado: " + fID
-			} else {
-				pFiles, _ := evm.LoadSolidityFiles(targetDir)
-				pHierarchy := evm.BuildInheritanceGraph(pFiles)
-				pocRes := e.RunPoCProverWorker(ctx, &sess, targetDir, client, guard, *targetNode, pFiles, pHierarchy)
-				if targetNode.Evidence == nil {
-					targetNode.Evidence = map[string]any{}
-				}
-				if pocRes.Verified {
-					targetNode.Evidence["proof_status"] = "VERIFIED-POC"
-					targetNode.Evidence["poc_test_name"] = pocRes.TestName
-					targetNode.Evidence["poc_code"] = pocRes.SolidityCode
-					targetNode.Evidence["poc_output"] = truncateText(pocRes.Output, 2000)
-					targetNode.Confidence = 0.96
-					_ = e.store.UpsertExplorationNode(*targetNode)
-				}
-				obs = pocRes.Summary
-			}
-
-		case "run_stateful_fuzzer":
-			hID := strArg(step.Args, "hypothesis_id")
-			sub := strArg(step.Args, "subdir")
-			testDir := workDir
-			if sub != "" {
-				if p, err := ValidateReadPath(workDir, sub); err == nil {
-					testDir = p
-				}
-			}
-			testName := sanitizeTestName(strArg(step.Args, "test_name"))
-			solCode := strArg(step.Args, "solidity_code")
-			fuzzRuns := intArg(step.Args, "fuzz_runs", 512)
-			if err := ValidateFoundryCode(solCode); err != nil {
-				obs = err.Error()
-			} else {
-				res := evm.RunAdversarialSandbox(ctx, evm.SandboxExecOptions{
-					RepoDir: testDir, FoundryBinDir: e.cfg.FoundryBinDir, TestName: testName,
-					SolidityCode: solCode, Mode: "fuzz_stateful", FuzzRuns: fuzzRuns,
-				})
-				parent := goalID
-				if hID != "" {
-					parent = hID
-				}
-				tID := uuid.NewString()
-				_ = e.store.UpsertExplorationNode(graph.ExplorationNode{
-					ID: tID, AuditID: sess.ID, ParentID: parent, Worker: "logic", Kind: "invariant_run",
-					Title:       fmt.Sprintf("Stateful Fuzz [%s] (runs=%d, compiled=%v, passed=%v)", testName, fuzzRuns, res.Compiled, res.Passed),
-					Description: fmt.Sprintf("Fuzzing EVM executado em %dms (src=%s).", res.DurationMs, res.SrcDir),
-					Status:      "confirmed", Severity: "info", Category: "invariant", Confidence: 0.96,
-					Evidence: map[string]any{"compiled": res.Compiled, "passed": res.Passed, "fuzz_runs": fuzzRuns, "solidity_code": solCode, "output": res.Output},
-				})
-				_ = e.store.UpsertExplorationEdge(graph.ExplorationEdge{ID: uuid.NewString(), AuditID: sess.ID, FromID: parent, ToID: tID, Relation: "yields"})
-				obs = fmt.Sprintf("Stateful Fuzz (compiled=%v, passed=%v, src=%s, %dms):\n%s", res.Compiled, res.Passed, res.SrcDir, res.DurationMs, res.Output)
-				_, _ = e.postChat(sess.ID, "tool", "logic", "tool_card", fmt.Sprintf("Stateful Fuzz(%s) compiled=%v passed=%v", testName, res.Compiled, res.Passed), "```text\n"+truncateText(res.Output, 1400)+"\n```", nil)
-			}
-
-		case "test_on_anvil_fork":
-			hID := strArg(step.Args, "hypothesis_id")
-			sub := strArg(step.Args, "subdir")
-			testDir := workDir
-			if sub != "" {
-				if p, err := ValidateReadPath(workDir, sub); err == nil {
-					testDir = p
-				}
-			}
-			testName := sanitizeTestName(strArg(step.Args, "test_name"))
-			solCode := strArg(step.Args, "solidity_code")
-			forkURL, _ := evm.ResolveChainRPC(strArg(step.Args, "chain_or_rpc"), e.cfg.DefaultRPCURL)
-			forkBlock := int64(intArg(step.Args, "fork_block", 0))
-			if err := ValidateFoundryCode(solCode); err != nil {
-				obs = err.Error()
-			} else {
-				res := evm.RunAdversarialSandbox(ctx, evm.SandboxExecOptions{
-					RepoDir: testDir, FoundryBinDir: e.cfg.FoundryBinDir, TestName: testName,
-					SolidityCode: solCode, Mode: "anvil_fork", ForkURL: forkURL, ForkBlock: forkBlock,
-				})
-				parent := goalID
-				if hID != "" {
-					parent = hID
-				}
-				tID := uuid.NewString()
-				_ = e.store.UpsertExplorationNode(graph.ExplorationNode{
-					ID: tID, AuditID: sess.ID, ParentID: parent, Worker: "logic", Kind: "invariant_run",
-					Title:       fmt.Sprintf("Anvil Fork Proof [%s] (compiled=%v, passed=%v)", testName, res.Compiled, res.Passed),
-					Description: fmt.Sprintf("Fork isolado (%s) executado em %dms.", forkURL, res.DurationMs),
-					Status:      "confirmed", Severity: "info", Category: "invariant", Confidence: 0.96,
-					Evidence: map[string]any{"compiled": res.Compiled, "passed": res.Passed, "fork_url": forkURL, "solidity_code": solCode, "output": res.Output},
-				})
-				_ = e.store.UpsertExplorationEdge(graph.ExplorationEdge{ID: uuid.NewString(), AuditID: sess.ID, FromID: parent, ToID: tID, Relation: "yields"})
-				obs = fmt.Sprintf("Anvil Fork (compiled=%v, passed=%v, %dms):\n%s", res.Compiled, res.Passed, res.DurationMs, res.Output)
-				if okMeth, _, methReject := ValidatePoCMethodology(solCode, "", ""); !okMeth {
-					obs += "\n\n[ALERTA CRÍTICO DO VERIFICADOR METODOLÓGICO DE POC — FALSO POSITIVO DETECTADO]:\n" + methReject + "\nEsta PoC NÃO será aceita como VERIFIED-POC pelo Juiz. Corrija a metodologia (teste ambas as pernas na MESMA cotação pós-choque sem lookahead temporal e sem liquidar contra DEX congelada após vm.warp) ou descarte a hipótese com discard_hypothesis!"
-				}
-				_, _ = e.postChat(sess.ID, "tool", "logic", "tool_card", fmt.Sprintf("Anvil Fork(%s) compiled=%v passed=%v", testName, res.Compiled, res.Passed), "```text\n"+truncateText(res.Output, 1400)+"\n```", nil)
-			}
-
-		case "run_judge_review":
-			fID := strArg(step.Args, "finding_id")
-			snap, _ := e.store.GetAuditSnapshot(sess.ID)
-			var targetNode *graph.ExplorationNode
-			for i := range snap.ExplorationNodes {
-				if snap.ExplorationNodes[i].ID == fID {
-					targetNode = &snap.ExplorationNodes[i]
-					break
-				}
-			}
-			if targetNode == nil {
-				obs = "finding_id não encontrado: " + fID
-			} else {
-				verdict, jTok := RunLLMJudgeReview(ctx, client, *targetNode)
-				guard.Consume(0, jTok)
-				targetNode.Severity = verdict.CalibratedSeverity
-				targetNode.Confidence = verdict.Confidence
-				if targetNode.Evidence == nil {
-					targetNode.Evidence = map[string]any{}
-				}
-				targetNode.Evidence["proof_status"] = verdict.ProofStatus
-				targetNode.Evidence["economic_feasibility"] = verdict.EconomicFeasibility
-				targetNode.Evidence["judge_critique"] = verdict.Critique
-				_ = e.store.UpsertExplorationNode(*targetNode)
-				obs = fmt.Sprintf("Veredito do Juiz Econômico: approved=%v | severity=%s | proof=%s | viabilidade=%s | crítica=%s",
-					verdict.Approved, verdict.CalibratedSeverity, verdict.ProofStatus, verdict.EconomicFeasibility, verdict.Critique)
-				_, _ = e.postChat(sess.ID, "tool", "remediation", "tool_card", fmt.Sprintf("Judge Review → [%s | %s]", strings.ToUpper(verdict.CalibratedSeverity), verdict.ProofStatus), obs, nil)
-			}
-
-		case "list_files":
-			obs = listResearchFiles(workDir, strArg(step.Args, "subdir"), intArgAny(step.Args, 0, "offset"))
-			_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "Arquivos do workspace", truncateText(obs, 2400), nil)
-
-		case "run_builtin_scan":
-			sub := strArg(step.Args, "subdir")
-			target := workDir
-			if sub != "" {
-				if p, err := ValidateReadPath(workDir, sub); err == nil {
-					target = p
-				}
-			}
-			scanFiles, _ := evm.LoadSolidityFiles(target)
-			scanContracts, _, _ := evm.BuildProtocolGraph(sess.ID, scanFiles)
-			sFindings := evm.RunStaticAndEconomicChecks(scanContracts)
-			var sb strings.Builder
-			sb.WriteString(fmt.Sprintf("Builtin Economic/Logic Scan em %d arquivos (%d contratos): %d sinais prioritários detectados.\n", len(scanFiles), len(scanContracts), len(sFindings)))
-			limit := len(sFindings)
-			if limit > 25 {
-				limit = 25
-			}
-			for i := 0; i < limit; i++ {
-				f := sFindings[i]
-				sb.WriteString(fmt.Sprintf("- [%s|%s] %s (%s:%d fn=%s): %s\n", strings.ToUpper(f.Severity), f.Category, f.Title, f.FilePath, f.Line, f.Function, f.Description))
-				if i < 6 {
-					hID := uuid.NewString()
-					_ = e.store.UpsertExplorationNode(graph.ExplorationNode{
-						ID: hID, AuditID: sess.ID, ParentID: goalID, Worker: "static", Kind: "hint",
-						Title: f.Title, Description: fmt.Sprintf("%s:%d (%s) — %s", f.FilePath, f.Line, f.Function, f.Description),
-						Status: "confirmed", Severity: f.Severity, Category: f.Category, Confidence: f.Confidence,
-					})
-					_ = e.store.UpsertExplorationEdge(graph.ExplorationEdge{ID: uuid.NewString(), AuditID: sess.ID, FromID: goalID, ToID: hID, Relation: "yields"})
-				}
-			}
-			obs = sb.String()
-			_, _ = e.postChat(sess.ID, "tool", "static", "tool_card", fmt.Sprintf("Builtin Economic Scan → %d sinais", len(sFindings)), truncateText(obs, 1600), nil)
-
-		case "spawn_worker_squad":
-			sub := strArg(step.Args, "subdir")
-			squadDir := workDir
-			if sub != "" {
-				if p, err := ValidateReadPath(workDir, sub); err == nil {
-					squadDir = p
-				}
-			}
-			squadObs, cAdd, dAdd := e.toolSpawnWorkerSquad(ctx, &sess, goalID, squadDir, step.Args, client, guard)
-			confirmedCount += cAdd
-			discardedCount += dAdd
-			obs = squadObs
-			_, _ = e.postChat(sess.ID, "tool", "planner", "tool_card",
-				fmt.Sprintf("Squad de 3 Workers Concluído (+%d achados, +%d descartados)", cAdd, dAdd),
-				truncateText(obs, 1600), nil)
-
-		case "read_code":
-			fileArg := strArgAny(step.Args, "file", "path", "file_path", "filePath", "filepath")
-			if _, err := ValidateReadPath(workDir, fileArg); err != nil {
-				obs = err.Error()
-			} else {
-				startLine := intArgAny(step.Args, 1, "start_line", "startLine", "from")
-				endLine := intArgAny(step.Args, startLine+350, "end_line", "endLine", "to")
-				obs = e.toolReadCode(workDir, fileArg, startLine, endLine)
-				if !strings.HasPrefix(obs, "Erro") {
-					readCount := guard.RecordFileRead(fileArg)
-					guard.RecordCodeDigest(fileArg, BuildCompactCodeDigest(fileArg, obs))
-					if readCount > 4 {
-						obs += "\n// [DICA]: este arquivo já foi lido várias vezes; reaproveite as evidências anteriores ou leia apenas o trecho ainda necessário."
+			case "get_coverage_map":
+				sub := strArgAny(step.Args, "subdir")
+				target := workDir
+				if sub != "" {
+					if p, err := ValidateReadPath(workDir, sub); err == nil {
+						target = p
 					}
 				}
-			}
-			_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "read_code("+fileArg+")", truncateText(obs, 1000), nil)
+				cFiles, _ := evm.LoadSolidityFiles(target)
+				cContracts, _, _ := evm.BuildProtocolGraph(sess.ID, cFiles)
+				surfaces, _ := evm.ExtractCallAndCallbackGraph(sess.ID, cContracts)
+				snap, _ := e.store.GetAuditSnapshot(sess.ID)
+				readMap := guard.ReadFilesSnapshot()
+				cov := evm.ComputeHonestSubsystemCoverage(cContracts, snap.ExplorationNodes, readMap)
+				mc := evm.ComputeMultiDimensionalCoverage(cContracts, snap.ExplorationNodes, readMap)
+				obs = evm.FormatMultiDimensionalCoverage(mc) + "\n" + evm.FormatSubsystemCoverageWithRisks(cov, surfaces, readMap)
+				_, _ = e.postChat(sess.ID, "tool", "planner", "tool_card", "Subsystem & Multi-Dimensional Coverage Map", obs, nil)
 
-		case "read_function":
-			fileArg := strArgAny(step.Args, "file", "path", "file_path", "filePath", "filepath")
-			fnArg := strArgAny(step.Args, "function", "fn", "function_name", "method", "name")
-			curFiles, _ := evm.LoadSolidityFiles(workDir)
-			hierarchy := evm.BuildInheritanceGraph(curFiles)
-			obs = e.toolReadFunctionWithHierarchy(workDir, fileArg, fnArg, hierarchy)
-			if !strings.HasPrefix(obs, "Erro") && !strings.HasPrefix(obs, "guard:") {
-				guard.RecordFileRead(fileArg)
-			}
-			_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", fmt.Sprintf("read_function(%s::%s)", fileArg, fnArg), truncateText(obs, 1100), nil)
-
-		case "search_symbol":
-			sym := strArgAny(step.Args, "symbol", "query", "pattern", "term", "name")
-			curFiles, _ := evm.LoadSolidityFiles(workDir)
-			obs = e.toolSearchSymbol(curFiles, sym)
-			_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "search_symbol("+sym+")", truncateText(obs, 1200), nil)
-
-		case "run_slither":
-			sub := strArg(step.Args, "subdir")
-			target := workDir
-			if sub != "" {
-				if p, err := ValidateReadPath(workDir, sub); err == nil {
-					target = p
+			case "get_contract_hierarchy":
+				sub := strArgAny(step.Args, "subdir")
+				targetDir := workDir
+				if sub != "" {
+					if p, err := ValidateReadPath(workDir, sub); err == nil {
+						targetDir = p
+					}
 				}
-			}
-			sFindings, sRep := evm.RunSlither(ctx, target, e.cfg.SlitherBin, e.cfg.FoundryBinDir)
-			var sb strings.Builder
-			sb.WriteString(sRep.Summary + "\n")
-			for _, f := range sFindings {
-				sb.WriteString(fmt.Sprintf("- [%s] %s (%s:%d): %s\n", f.Severity, f.Title, f.FilePath, f.Line, truncateText(f.Description, 150)))
-			}
-			obs = sb.String()
-			_, _ = e.postChat(sess.ID, "tool", "static", "tool_card", fmt.Sprintf("Slither (%d achados)", len(sFindings)), truncateText(obs, 1100), nil)
+				targetName := strArgAny(step.Args, "target", "contract", "file", "path", "file_path")
+				fnName := strArgAny(step.Args, "function", "fn", "symbol")
+				hFiles, _ := evm.LoadSolidityFiles(targetDir)
+				hierarchy := evm.BuildInheritanceGraph(hFiles)
+				obs = hierarchy.FormatContractHierarchy(targetName, fnName, hFiles)
+				_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", fmt.Sprintf("Contract Hierarchy (%s)", targetName), truncateText(obs, 1600), nil)
 
-		case "propose_hypothesis":
-			hID := uuid.NewString()
-			title := strArg(step.Args, "title")
-			cat := strArg(step.Args, "category")
-			if cat == "" {
-				cat = "economic"
-			}
-			sev := strArg(step.Args, "severity")
-			if sev == "" {
-				sev = "high"
-			}
-			reasoning := strArg(step.Args, "reasoning")
-			_ = e.store.UpsertExplorationNode(graph.ExplorationNode{
-				ID: hID, AuditID: sess.ID, ParentID: goalID, Worker: "planner", Kind: "hypothesis",
-				Title: title, Description: reasoning, Status: "running", Severity: sev, Category: cat, Confidence: 0.7,
-			})
-			_ = e.store.UpsertExplorationEdge(graph.ExplorationEdge{ID: uuid.NewString(), AuditID: sess.ID, FromID: goalID, ToID: hID, Relation: "spawns"})
-			obs = fmt.Sprintf("Hipótese registrada (hypothesis_id=%s).", hID)
-			_, _ = e.postChat(sess.ID, "tool", "economic", "tool_card", "Hipótese: "+title, reasoning, nil)
-
-		case "test_hypothesis_foundry":
-			hID := strArg(step.Args, "hypothesis_id")
-			sub := strArg(step.Args, "subdir")
-			testDir := workDir
-			if sub != "" {
-				if p, err := ValidateReadPath(workDir, sub); err == nil {
-					testDir = p
+			case "resolve_external_dependency":
+				sub := strArgAny(step.Args, "subdir")
+				targetDir := workDir
+				if sub != "" {
+					if p, err := ValidateReadPath(workDir, sub); err == nil {
+						targetDir = p
+					}
 				}
-			}
-			testName := sanitizeTestName(strArg(step.Args, "test_name"))
-			solCode := strArg(step.Args, "solidity_code")
-			if err := ValidateFoundryCode(solCode); err != nil {
-				obs = err.Error()
-			} else {
-				passed, compiled, durMs, traceOut := e.toolRunCustomFoundryTest(ctx, testDir, testName, solCode)
-				parent := goalID
-				if hID != "" {
-					parent = hID
-				}
-				tID := uuid.NewString()
-				_ = e.store.UpsertExplorationNode(graph.ExplorationNode{
-					ID: tID, AuditID: sess.ID, ParentID: parent, Worker: "logic", Kind: "invariant_run",
-					Title:       fmt.Sprintf("Foundry [%s] compiled=%v passed=%v", testName, compiled, passed),
-					Description: fmt.Sprintf("Executado em %dms (FOUNDRY_OFFLINE=true).", durMs),
-					Status:      "confirmed", Severity: "info", Category: "invariant", Confidence: 0.95,
-					Evidence: map[string]any{"compiled": compiled, "passed": passed, "solidity_code": solCode, "output": traceOut},
-				})
-				_ = e.store.UpsertExplorationEdge(graph.ExplorationEdge{ID: uuid.NewString(), AuditID: sess.ID, FromID: parent, ToID: tID, Relation: "yields"})
-				obs = fmt.Sprintf("Foundry (compiled=%v, passed=%v, %dms):\n%s", compiled, passed, durMs, traceOut)
-				if okMeth, _, methReject := ValidatePoCMethodology(solCode, "", ""); !okMeth {
-					obs += "\n\n[ALERTA CRÍTICO DO VERIFICADOR METODOLÓGICO DE POC — FALSO POSITIVO DETECTADO]:\n" + methReject + "\nEsta PoC NÃO será aceita como VERIFIED-POC pelo Juiz. Corrija a metodologia ou descarte a hipótese com discard_hypothesis!"
-				}
-				_, _ = e.postChat(sess.ID, "tool", "logic", "tool_card", fmt.Sprintf("Foundry(%s) compiled=%v passed=%v", testName, compiled, passed), "```text\n"+truncateText(traceOut, 1400)+"\n```", nil)
-			}
+				sym := strArgAny(step.Args, "symbol", "name", "contract", "interface")
+				obs = e.toolResolveExternalDependency(ctx, targetDir, sym)
+				_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "External Dependency Resolver ("+sym+")", truncateText(obs, 1600), nil)
 
-		case "confirm_finding":
-			hID := strArgAny(step.Args, "hypothesis_id")
-			parent := goalID
-			if hID != "" {
-				parent = hID
-			}
-			title := strArgAny(step.Args, "title", "summary", "name")
-			sev := strings.ToLower(strArgAny(step.Args, "severity"))
-			if sev == "" {
-				sev = "high"
-			}
-			cat := strArgAny(step.Args, "category")
-			if cat == "" {
-				cat = "economic"
-			}
-			desc := strArgAny(step.Args, "description", "details", "content")
-			impact := strArgAny(step.Args, "impact", "risk")
-			rem := strArgAny(step.Args, "remediation", "fix", "mitigation")
-			file := strArgAny(step.Args, "file", "path", "file_path", "filePath")
-			line := intArgAny(step.Args, 0, "line", "line_number")
-			fn := strArgAny(step.Args, "function", "fn", "function_name", "method")
-			if err := ValidateFindingFields(title, file, desc, impact, rem); err != nil {
-				obs = err.Error()
-				break
-			}
-			if snap, err := e.store.GetAuditSnapshot(sess.ID); err == nil {
-				if dup, isDup := FindSemanticDuplicate(snap.ExplorationNodes, title, file, fn, desc); isDup {
-					obs = fmt.Sprintf("DUPLICADO BLOQUEADO: achado equivalente já confirmado (finding_id=%s, '%s'). Pivote para outro subsistema em 0%% de cobertura!", dup.ID, dup.Title)
-					_, _ = e.postChat(sess.ID, "tool", "planner", "tool_card", "Duplicado Bloqueado", obs, nil)
-					break
+			case "verify_finding_poc":
+				fID := strArgAny(step.Args, "finding_id", "id")
+				sub := strArgAny(step.Args, "subdir")
+				targetDir := workDir
+				if sub != "" {
+					if p, err := ValidateReadPath(workDir, sub); err == nil {
+						targetDir = p
+					}
 				}
-			}
-
-			confirmedCount++
-			fID := uuid.NewString()
-			pocRunID := strArgAny(step.Args, "poc_run_id", "run_id")
-			hasPoC := false
-			var bindMeta map[string]any
-			if snapNow, sErr := e.store.GetAuditSnapshot(sess.ID); sErr == nil {
-				okBind, _, meta := ValidatePoCExecutionBinding(snapNow, pocRunID, parent, file, fn, title)
-				hasPoC = okBind
-				bindMeta = meta
-			}
-			verdict := EvaluateFindingDeterministic(sev, cat, desc, impact, hasPoC)
-			evMap := map[string]any{
-				"rule_id": "ARTEX-AUTONOMOUS", "proof_status": verdict.ProofStatus,
-				"economic_feasibility": verdict.EconomicFeasibility, "judge_critique": verdict.Critique,
-				"file": file, "line": line, "function": fn, "impact": impact,
-			}
-			for k, v := range bindMeta {
-				evMap[k] = v
-			}
-			node := graph.ExplorationNode{
-				ID: fID, AuditID: sess.ID, ParentID: parent, Worker: workerForCategory(cat), Kind: "finding",
-				Title: title, Description: desc, Status: "confirmed", Severity: verdict.CalibratedSeverity, Category: cat, Confidence: verdict.Confidence, Remediation: rem,
-				Evidence: evMap,
-			}
-			_ = e.store.UpsertExplorationNode(node)
-			_ = e.store.UpsertExplorationEdge(graph.ExplorationEdge{ID: uuid.NewString(), AuditID: sess.ID, FromID: parent, ToID: fID, Relation: "proves"})
-
-			// ChainArtex v5 Inline PoC-Prover: immediately prove High/Critical findings using the Reserved Verification Vault!
-			if !hasPoC && (sev == "critical" || sev == "high") && guard.VerificationBudgetRemaining() >= 25000 && !guard.StopRequested() {
-				pFiles, _ := evm.LoadSolidityFiles(workDir)
-				if len(pFiles) > 0 || strings.HasPrefix(sess.TargetPath, "addr:") {
-					pHier := evm.BuildInheritanceGraph(pFiles)
-					node.Evidence["poc_attempted"] = true
-					pocRes := e.RunPoCProverWorker(ctx, &sess, workDir, client, guard, node, pFiles, pHier)
+				snap, _ := e.store.GetAuditSnapshot(sess.ID)
+				var targetNode *graph.ExplorationNode
+				for i := range snap.ExplorationNodes {
+					if snap.ExplorationNodes[i].ID == fID {
+						targetNode = &snap.ExplorationNodes[i]
+						break
+					}
+				}
+				if targetNode == nil {
+					obs = "finding_id não encontrado: " + fID
+				} else {
+					pFiles, _ := evm.LoadSolidityFiles(targetDir)
+					pHierarchy := evm.BuildInheritanceGraph(pFiles)
+					pocRes := e.RunPoCProverWorker(ctx, &sess, targetDir, client, guard, *targetNode, pFiles, pHierarchy)
+					if targetNode.Evidence == nil {
+						targetNode.Evidence = map[string]any{}
+					}
 					if pocRes.Verified {
-						hasPoC = true
-						verdict = EvaluateFindingDeterministic(sev, cat, desc, impact, true)
-						node.Severity = verdict.CalibratedSeverity
-						node.Confidence = verdict.Confidence
-						node.Evidence["proof_status"] = "VERIFIED-POC"
-						node.Evidence["poc_run_id"] = pocRes.RunID
-						node.Evidence["poc_test_name"] = pocRes.TestName
-						node.Evidence["poc_code"] = pocRes.SolidityCode
-						node.Evidence["poc_output"] = truncateText(pocRes.Output, 2000)
-						_ = e.store.UpsertExplorationNode(node)
-						if verdict.CalibratedSeverity == "critical" {
-							guard.MarkVerifiedCritical()
+						targetNode.Evidence["proof_status"] = "VERIFIED-POC"
+						targetNode.Evidence["poc_run_id"] = pocRes.RunID
+						targetNode.Evidence["poc_test_name"] = pocRes.TestName
+						targetNode.Evidence["poc_code"] = pocRes.SolidityCode
+						targetNode.Evidence["poc_output"] = truncateText(pocRes.Output, 2000)
+						targetNode.Confidence = 0.96
+						_ = e.store.UpsertExplorationNode(*targetNode)
+					}
+					obs = pocRes.Summary
+				}
+
+			case "run_stateful_fuzzer":
+				hID := strArg(step.Args, "hypothesis_id")
+				sub := strArg(step.Args, "subdir")
+				testDir := workDir
+				if sub != "" {
+					if p, err := ValidateReadPath(workDir, sub); err == nil {
+						testDir = p
+					}
+				}
+				testName := sanitizeTestName(strArg(step.Args, "test_name"))
+				solCode := strArg(step.Args, "solidity_code")
+				fuzzRuns := intArg(step.Args, "fuzz_runs", 512)
+				if err := ValidateFoundryCode(solCode); err != nil {
+					obs = err.Error()
+				} else {
+					res := evm.RunAdversarialSandbox(ctx, evm.SandboxExecOptions{
+						RepoDir: testDir, FoundryBinDir: e.cfg.FoundryBinDir, TestName: testName,
+						SolidityCode: solCode, Mode: "fuzz_stateful", FuzzRuns: fuzzRuns,
+					})
+					parent := goalID
+					if hID != "" {
+						parent = hID
+					}
+					tID := uuid.NewString()
+					_ = e.store.UpsertExplorationNode(graph.ExplorationNode{
+						ID: tID, AuditID: sess.ID, ParentID: parent, Worker: "logic", Kind: "invariant_run",
+						Title:       fmt.Sprintf("Stateful Fuzz [%s] (runs=%d, compiled=%v, passed=%v)", testName, fuzzRuns, res.Compiled, res.Passed),
+						Description: fmt.Sprintf("Fuzzing EVM executado em %dms (src=%s).", res.DurationMs, res.SrcDir),
+						Status:      "confirmed", Severity: "info", Category: "invariant", Confidence: 0.96,
+						Evidence: map[string]any{"compiled": res.Compiled, "passed": res.Passed, "fuzz_runs": fuzzRuns, "solidity_code": solCode, "output": res.Output},
+					})
+					_ = e.store.UpsertExplorationEdge(graph.ExplorationEdge{ID: uuid.NewString(), AuditID: sess.ID, FromID: parent, ToID: tID, Relation: "yields"})
+					obs = fmt.Sprintf("Stateful Fuzz (compiled=%v, passed=%v, src=%s, %dms):\n%s", res.Compiled, res.Passed, res.SrcDir, res.DurationMs, res.Output)
+					_, _ = e.postChat(sess.ID, "tool", "logic", "tool_card", fmt.Sprintf("Stateful Fuzz(%s) compiled=%v passed=%v", testName, res.Compiled, res.Passed), "```text\n"+truncateText(res.Output, 1400)+"\n```", nil)
+				}
+
+			case "test_on_anvil_fork":
+				hID := strArg(step.Args, "hypothesis_id")
+				sub := strArg(step.Args, "subdir")
+				testDir := workDir
+				if sub != "" {
+					if p, err := ValidateReadPath(workDir, sub); err == nil {
+						testDir = p
+					}
+				}
+				testName := sanitizeTestName(strArg(step.Args, "test_name"))
+				solCode := strArg(step.Args, "solidity_code")
+				forkURL, _ := evm.ResolveChainRPC(strArg(step.Args, "chain_or_rpc"), e.cfg.DefaultRPCURL)
+				forkBlock := int64(intArg(step.Args, "fork_block", 0))
+				if err := ValidateFoundryCode(solCode); err != nil {
+					obs = err.Error()
+				} else {
+					res := evm.RunAdversarialSandbox(ctx, evm.SandboxExecOptions{
+						RepoDir: testDir, FoundryBinDir: e.cfg.FoundryBinDir, TestName: testName,
+						SolidityCode: solCode, Mode: "anvil_fork", ForkURL: forkURL, ForkBlock: forkBlock,
+					})
+					parent := goalID
+					if hID != "" {
+						parent = hID
+					}
+					tID := uuid.NewString()
+					_ = e.store.UpsertExplorationNode(graph.ExplorationNode{
+						ID: tID, AuditID: sess.ID, ParentID: parent, Worker: "logic", Kind: "invariant_run",
+						Title:       fmt.Sprintf("Anvil Fork Proof [%s] (compiled=%v, passed=%v)", testName, res.Compiled, res.Passed),
+						Description: fmt.Sprintf("Fork isolado (%s) executado em %dms.", forkURL, res.DurationMs),
+						Status:      "confirmed", Severity: "info", Category: "invariant", Confidence: 0.96,
+						Evidence: map[string]any{"compiled": res.Compiled, "passed": res.Passed, "fork_url": forkURL, "solidity_code": solCode, "output": res.Output},
+					})
+					_ = e.store.UpsertExplorationEdge(graph.ExplorationEdge{ID: uuid.NewString(), AuditID: sess.ID, FromID: parent, ToID: tID, Relation: "yields"})
+					obs = fmt.Sprintf("Anvil Fork (compiled=%v, passed=%v, %dms):\n%s", res.Compiled, res.Passed, res.DurationMs, res.Output)
+					if okMeth, _, methReject := ValidatePoCMethodology(solCode, "", ""); !okMeth {
+						obs += "\n\n[ALERTA CRÍTICO DO VERIFICADOR METODOLÓGICO DE POC — FALSO POSITIVO DETECTADO]:\n" + methReject + "\nEsta PoC NÃO será aceita como VERIFIED-POC pelo Juiz. Corrija a metodologia (teste ambas as pernas na MESMA cotação pós-choque sem lookahead temporal e sem liquidar contra DEX congelada após vm.warp) ou descarte a hipótese com discard_hypothesis!"
+					}
+					_, _ = e.postChat(sess.ID, "tool", "logic", "tool_card", fmt.Sprintf("Anvil Fork(%s) compiled=%v passed=%v", testName, res.Compiled, res.Passed), "```text\n"+truncateText(res.Output, 1400)+"\n```", nil)
+				}
+
+			case "run_judge_review":
+				fID := strArg(step.Args, "finding_id")
+				snap, _ := e.store.GetAuditSnapshot(sess.ID)
+				var targetNode *graph.ExplorationNode
+				for i := range snap.ExplorationNodes {
+					if snap.ExplorationNodes[i].ID == fID {
+						targetNode = &snap.ExplorationNodes[i]
+						break
+					}
+				}
+				if targetNode == nil {
+					obs = "finding_id não encontrado: " + fID
+				} else {
+					verdict, jTok := RunLLMJudgeReview(ctx, client, *targetNode)
+					guard.Consume(0, jTok)
+					targetNode.Severity = verdict.CalibratedSeverity
+					targetNode.Confidence = verdict.Confidence
+					if targetNode.Evidence == nil {
+						targetNode.Evidence = map[string]any{}
+					}
+					targetNode.Evidence["proof_status"] = verdict.ProofStatus
+					targetNode.Evidence["economic_feasibility"] = verdict.EconomicFeasibility
+					targetNode.Evidence["judge_critique"] = verdict.Critique
+					_ = e.store.UpsertExplorationNode(*targetNode)
+					obs = fmt.Sprintf("Veredito do Juiz Econômico: approved=%v | severity=%s | proof=%s | viabilidade=%s | crítica=%s",
+						verdict.Approved, verdict.CalibratedSeverity, verdict.ProofStatus, verdict.EconomicFeasibility, verdict.Critique)
+					_, _ = e.postChat(sess.ID, "tool", "remediation", "tool_card", fmt.Sprintf("Judge Review → [%s | %s]", strings.ToUpper(verdict.CalibratedSeverity), verdict.ProofStatus), obs, nil)
+				}
+
+			case "list_files":
+				obs = listResearchFiles(workDir, strArg(step.Args, "subdir"), intArgAny(step.Args, 0, "offset"))
+				_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "Arquivos do workspace", truncateText(obs, 2400), nil)
+
+			case "run_builtin_scan":
+				sub := strArg(step.Args, "subdir")
+				target := workDir
+				if sub != "" {
+					if p, err := ValidateReadPath(workDir, sub); err == nil {
+						target = p
+					}
+				}
+				scanFiles, _ := evm.LoadSolidityFiles(target)
+				scanContracts, _, _ := evm.BuildProtocolGraph(sess.ID, scanFiles)
+				sFindings := evm.RunStaticAndEconomicChecks(scanContracts)
+				var sb strings.Builder
+				sb.WriteString(fmt.Sprintf("Builtin Economic/Logic Scan em %d arquivos (%d contratos): %d sinais prioritários detectados.\n", len(scanFiles), len(scanContracts), len(sFindings)))
+				limit := len(sFindings)
+				if limit > 25 {
+					limit = 25
+				}
+				for i := 0; i < limit; i++ {
+					f := sFindings[i]
+					sb.WriteString(fmt.Sprintf("- [%s|%s] %s (%s:%d fn=%s): %s\n", strings.ToUpper(f.Severity), f.Category, f.Title, f.FilePath, f.Line, f.Function, f.Description))
+					if i < 6 {
+						hID := uuid.NewString()
+						_ = e.store.UpsertExplorationNode(graph.ExplorationNode{
+							ID: hID, AuditID: sess.ID, ParentID: goalID, Worker: "static", Kind: "hint",
+							Title: f.Title, Description: fmt.Sprintf("%s:%d (%s) — %s", f.FilePath, f.Line, f.Function, f.Description),
+							Status: "confirmed", Severity: f.Severity, Category: f.Category, Confidence: f.Confidence,
+						})
+						_ = e.store.UpsertExplorationEdge(graph.ExplorationEdge{ID: uuid.NewString(), AuditID: sess.ID, FromID: goalID, ToID: hID, Relation: "yields"})
+					}
+				}
+				obs = sb.String()
+				_, _ = e.postChat(sess.ID, "tool", "static", "tool_card", fmt.Sprintf("Builtin Economic Scan → %d sinais", len(sFindings)), truncateText(obs, 1600), nil)
+
+			case "spawn_worker_squad":
+				sub := strArg(step.Args, "subdir")
+				squadDir := workDir
+				if sub != "" {
+					if p, err := ValidateReadPath(workDir, sub); err == nil {
+						squadDir = p
+					}
+				}
+				squadObs, cAdd, dAdd := e.toolSpawnWorkerSquad(ctx, &sess, goalID, squadDir, step.Args, client, guard)
+				confirmedCount += cAdd
+				discardedCount += dAdd
+				obs = squadObs
+				_, _ = e.postChat(sess.ID, "tool", "planner", "tool_card",
+					fmt.Sprintf("Squad de 3 Workers Concluído (+%d achados, +%d descartados)", cAdd, dAdd),
+					truncateText(obs, 1600), nil)
+
+			case "read_code":
+				fileArg := strArgAny(step.Args, "file", "path", "file_path", "filePath", "filepath")
+				if _, err := ValidateReadPath(workDir, fileArg); err != nil {
+					obs = err.Error()
+				} else {
+					startLine := intArgAny(step.Args, 1, "start_line", "startLine", "from")
+					endLine := intArgAny(step.Args, startLine+350, "end_line", "endLine", "to")
+					obs = e.toolReadCode(workDir, fileArg, startLine, endLine)
+					if !strings.HasPrefix(obs, "Erro") {
+						readCount := guard.RecordFileRead(fileArg)
+						guard.RecordCodeDigest(fileArg, BuildCompactCodeDigest(fileArg, obs))
+						if readCount > 4 {
+							obs += "\n// [DICA]: este arquivo já foi lido várias vezes; reaproveite as evidências anteriores ou leia apenas o trecho ainda necessário."
 						}
-					} else {
-						node.Evidence["poc_diagnostic"] = pocRes.Summary
-						_ = e.store.UpsertExplorationNode(node)
 					}
 				}
-			} else if hasPoC && verdict.CalibratedSeverity == "critical" {
-				guard.MarkVerifiedCritical()
-			}
-			if e.store != nil {
-				_ = e.store.UpsertEvidenceRecord(graph.EvidenceRecord{
-					AuditID:      sess.ID,
-					ContractName: filepath.Base(file),
-					ArtifactPath: file,
-					HypothesisID: parent,
-					Kind:         "finding",
-					Title:        title,
-					Summary:      fmt.Sprintf("[%s | %s] %s (%s): %s", verdict.CalibratedSeverity, verdict.ProofStatus, title, fn, truncateText(desc, 350)),
-					Confidence:   verdict.Confidence,
+				_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "read_code("+fileArg+")", truncateText(obs, 1000), nil)
+
+			case "read_function":
+				fileArg := strArgAny(step.Args, "file", "path", "file_path", "filePath", "filepath")
+				fnArg := strArgAny(step.Args, "function", "fn", "function_name", "method", "name")
+				curFiles, _ := evm.LoadSolidityFiles(workDir)
+				hierarchy := evm.BuildInheritanceGraph(curFiles)
+				obs = e.toolReadFunctionWithHierarchy(workDir, fileArg, fnArg, hierarchy)
+				if !strings.HasPrefix(obs, "Erro") && !strings.HasPrefix(obs, "guard:") {
+					guard.RecordFileRead(fileArg)
+				}
+				_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", fmt.Sprintf("read_function(%s::%s)", fileArg, fnArg), truncateText(obs, 1100), nil)
+
+			case "search_symbol":
+				sym := strArgAny(step.Args, "symbol", "query", "pattern", "term", "name")
+				curFiles, _ := evm.LoadSolidityFiles(workDir)
+				obs = e.toolSearchSymbol(curFiles, sym)
+				_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "search_symbol("+sym+")", truncateText(obs, 1200), nil)
+
+			case "run_slither":
+				sub := strArg(step.Args, "subdir")
+				target := workDir
+				if sub != "" {
+					if p, err := ValidateReadPath(workDir, sub); err == nil {
+						target = p
+					}
+				}
+				sFindings, sRep := evm.RunSlither(ctx, target, e.cfg.SlitherBin, e.cfg.FoundryBinDir)
+				var sb strings.Builder
+				sb.WriteString(sRep.Summary + "\n")
+				for _, f := range sFindings {
+					sb.WriteString(fmt.Sprintf("- [%s] %s (%s:%d): %s\n", f.Severity, f.Title, f.FilePath, f.Line, truncateText(f.Description, 150)))
+				}
+				obs = sb.String()
+				_, _ = e.postChat(sess.ID, "tool", "static", "tool_card", fmt.Sprintf("Slither (%d achados)", len(sFindings)), truncateText(obs, 1100), nil)
+
+			case "propose_hypothesis":
+				hID := uuid.NewString()
+				title := strArg(step.Args, "title")
+				cat := strArg(step.Args, "category")
+				if cat == "" {
+					cat = "economic"
+				}
+				sev := strArg(step.Args, "severity")
+				if sev == "" {
+					sev = "high"
+				}
+				reasoning := strArg(step.Args, "reasoning")
+				_ = e.store.UpsertExplorationNode(graph.ExplorationNode{
+					ID: hID, AuditID: sess.ID, ParentID: goalID, Worker: "planner", Kind: "hypothesis",
+					Title: title, Description: reasoning, Status: "running", Severity: sev, Category: cat, Confidence: 0.7,
 				})
-			}
+				_ = e.store.UpsertExplorationEdge(graph.ExplorationEdge{ID: uuid.NewString(), AuditID: sess.ID, FromID: goalID, ToID: hID, Relation: "spawns"})
+				obs = fmt.Sprintf("Hipótese registrada (hypothesis_id=%s).", hID)
+				_, _ = e.postChat(sess.ID, "tool", "economic", "tool_card", "Hipótese: "+title, reasoning, nil)
 
-			obs = fmt.Sprintf("Achado confirmado e calibrado (finding_id=%s, severity=%s, proof=%s). %s", fID, verdict.CalibratedSeverity, verdict.ProofStatus, verdict.EconomicFeasibility)
-			_, _ = e.postChat(sess.ID, "tool", "economic", "finding_card", fmt.Sprintf("[%s | %s] %s", strings.ToUpper(verdict.CalibratedSeverity), verdict.ProofStatus, title),
-				fmt.Sprintf("**Local:** `%s:%d` (`%s`)\n\n%s\n\n**Impacto:** %s\n\n**Juiz Econômico:** %s\n\n**Remediação:** %s", file, line, fn, desc, impact, verdict.EconomicFeasibility, rem), nil)
-
-		case "run_creative_mutator":
-			sub := strArgAny(step.Args, "subdir")
-			targetDir := workDir
-			if sub != "" {
-				if p, err := ValidateReadPath(workDir, sub); err == nil {
-					targetDir = p
-				}
-			}
-			mFiles, _ := evm.LoadSolidityFiles(targetDir)
-			snap, _ := e.store.GetAuditSnapshot(sess.ID)
-			obs, _ = e.RunCreativeBridgeMutator(ctx, &sess, targetDir, e.fastClientForSession(sess), guard, mFiles, snap.ExplorationNodes, goalID)
-
-		case "run_auto_invariant_campaign":
-			sub := strArgAny(step.Args, "subdir")
-			targetDir := workDir
-			if sub != "" {
-				if p, err := ValidateReadPath(workDir, sub); err == nil {
-					targetDir = p
-				}
-			}
-			focus := strArgAny(step.Args, "focus", "description")
-			fFiles, _ := evm.LoadSolidityFiles(targetDir)
-			invRes := e.RunAutoInvariantFuzzerCampaign(ctx, &sess, targetDir, client, guard, fFiles, focus, goalID)
-			obs = invRes.Summary
-
-		case "discard_hypothesis":
-			discardedCount++
-			hID := strArgAny(step.Args, "hypothesis_id")
-			parent := goalID
-			if hID != "" {
-				parent = hID
-			}
-			reason := strArgAny(step.Args, "reason", "description")
-			dID := uuid.NewString()
-			_ = e.store.UpsertExplorationNode(graph.ExplorationNode{
-				ID: dID, AuditID: sess.ID, ParentID: parent, Worker: "planner", Kind: "discarded",
-				Title: "Hipótese Refutada", Description: reason, Status: "discarded", Severity: "info", Category: "logic", Confidence: 1.0,
-			})
-			_ = e.store.UpsertExplorationEdge(graph.ExplorationEdge{ID: uuid.NewString(), AuditID: sess.ID, FromID: parent, ToID: dID, Relation: "refutes"})
-			obs = "Hipótese descartada. Pivote para a próxima camada."
-			_, _ = e.postChat(sess.ID, "tool", "planner", "tool_card", "Hipótese Descartada", reason, nil)
-
-		case "register_protocol_asset":
-			proxyType := strArgAny(step.Args, "proxy_type")
-			if proxyType == "" && (strArgAny(step.Args, "is_proxy") == "true" || strArgAny(step.Args, "implementation") != "") {
-				proxyType = "eip1967"
-			}
-			if b, ok := step.Args["is_proxy"].(bool); ok && b && proxyType == "" {
-				proxyType = "eip1967"
-			}
-			rec := graph.ProtocolRecord{
-				ProtocolName:   strArgAny(step.Args, "protocol_name", "protocol", "name"),
-				Slug:           strArgAny(step.Args, "slug"),
-				Chain:          strArgAny(step.Args, "chain", "network"),
-				ChainID:        int64(intArgAny(step.Args, 1, "chain_id")),
-				Address:        strArgAny(step.Args, "address"),
-				Role:           firstNonEmpty(strArgAny(step.Args, "role"), strArgAny(step.Args, "contract_name", "contract")),
-				ProxyType:      proxyType,
-				Implementation: strArgAny(step.Args, "implementation"),
-				RepoURL:        strArgAny(step.Args, "repo_url"),
-				ProvenanceURL:  strArgAny(step.Args, "docs_url", "provenance_url"),
-				Verified:       true,
-			}
-			if err := e.store.UpsertProtocolRecord(rec); err != nil {
-				obs = "Erro register_protocol_asset: " + err.Error()
-			} else {
-				obs = fmt.Sprintf("Ativo registrado no Protocol Registry persistente: %s (%s @ chain=%s).", rec.ProtocolName, rec.Address, rec.Chain)
-			}
-			_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "Protocol Registry Upsert", obs, nil)
-
-		case "lookup_protocol_registry":
-			q := strArgAny(step.Args, "query", "protocol", "address")
-			items, err := e.store.SearchProtocolRegistry(q, 25)
-			if err != nil {
-				obs = "Erro lookup_protocol_registry: " + err.Error()
-			} else if len(items) == 0 {
-				obs = "Nenhum registro encontrado no Protocol Registry para: " + q
-			} else {
-				var sb strings.Builder
-				sb.WriteString(fmt.Sprintf("Protocol Registry (%d registros):\n", len(items)))
-				for _, it := range items {
-					sb.WriteString(fmt.Sprintf("- %s | chain=%s (%d) | addr=%s | role=%s | proxy=%s (impl=%s) | source=%s | repo=%s\n",
-						it.ProtocolName, it.Chain, it.ChainID, it.Address, it.Role, it.ProxyType, it.Implementation, it.SourceProvider, it.RepoURL))
-				}
-				obs = sb.String()
-			}
-			_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "Protocol Registry Lookup", truncateText(obs, 1600), nil)
-
-		case "record_evidence":
-			evRec := graph.EvidenceRecord{
-				AuditID:         sess.ID,
-				ContractName:    strArgAny(step.Args, "contract_name", "contract"),
-				ContractAddress: strArgAny(step.Args, "contract_address", "address"),
-				ArtifactPath:    strArgAny(step.Args, "file_path", "file", "artifact_path"),
-				HypothesisID:    strArgAny(step.Args, "hypothesis_id"),
-				BlockNumber:     int64(intArgAny(step.Args, 0, "block_number", "block")),
-				VersionTag:      strArgAny(step.Args, "version_tag", "version"),
-				Kind:            strArgAny(step.Args, "kind"),
-				Title:           strArgAny(step.Args, "title", "function_name", "function"),
-				Summary:         strArgAny(step.Args, "summary", "description"),
-				Confidence:      0.9,
-			}
-			if err := e.store.UpsertEvidenceRecord(evRec); err != nil {
-				obs = "Erro record_evidence: " + err.Error()
-			} else {
-				obs = fmt.Sprintf("Evidência estruturada gravada (contrato=%s, hipótese=%s, bloco=%d).", evRec.ContractName, evRec.HypothesisID, evRec.BlockNumber)
-			}
-			_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "Structured Evidence Recorded", obs, nil)
-
-		case "query_evidence":
-			contractFilter := strArgAny(step.Args, "contract_name", "contract")
-			hypFilter := strArgAny(step.Args, "hypothesis_id")
-			verFilter := strArgAny(step.Args, "version_tag", "version")
-			blockFilter := int64(intArgAny(step.Args, 0, "block_number", "block"))
-			recs, err := e.store.QueryEvidenceRecords(sess.ID, contractFilter, hypFilter, verFilter, blockFilter, 30)
-			if err != nil {
-				obs = "Erro query_evidence: " + err.Error()
-			} else if len(recs) == 0 {
-				obs = "Nenhuma evidência estruturada encontrada com os filtros informados."
-			} else {
-				var sb strings.Builder
-				sb.WriteString(fmt.Sprintf("Evidências estruturadas (%d):\n", len(recs)))
-				for _, r := range recs {
-					sb.WriteString(fmt.Sprintf("- [%s] contract=%s title=%s hyp=%s block=%d ver=%s: %s\n",
-						r.Kind, r.ContractName, r.Title, r.HypothesisID, r.BlockNumber, r.VersionTag, r.Summary))
-				}
-				obs = sb.String()
-			}
-			_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "Structured Evidence Query", truncateText(obs, 1600), nil)
-
-		case "finish":
-			if hints := guard.DrainUserHints(); len(hints) > 0 {
-				history = appendLiveUserHints(history, hints)
-				continue
-			}
-			finalSummary = strArgAny(step.Args, "summary", "description")
-			if strings.TrimSpace(finalSummary) == "" {
-				obs = "Informe a resposta ao pedido em summary antes de concluir."
-				break
-			}
-			evidence := strings.TrimSpace(strArg(step.Args, "evidence"))
-			if huntMode {
-				met, _ := step.Args["objective_met"].(bool)
-				blocker := strings.TrimSpace(strArg(step.Args, "blocker"))
-				if !met && blocker != "" {
-					completionStatus = graph.AuditWaitingInput
-					finalSummary += "\n\nImpedimento pendente: " + blocker
-					if e.store != nil && activeCheckpointID != "" {
-						_ = e.store.CompleteCheckpoint(activeCheckpointID, "completed", "waiting_input")
+			case "test_hypothesis_foundry":
+				hID := strArg(step.Args, "hypothesis_id")
+				sub := strArg(step.Args, "subdir")
+				testDir := workDir
+				if sub != "" {
+					if p, err := ValidateReadPath(workDir, sub); err == nil {
+						testDir = p
 					}
-					goto complete
 				}
-				if !met || evidence == "" {
-					finalSummary = ""
-					obs = "O pedido ainda não foi demonstrado como atendido. Continue autonomamente pelas pistas pendentes ou escolha outra abordagem. Para concluir, informe objective_met=true e evidence ligando os resultados ao pedido mais recente. Se houver impedimento externo real, informe objective_met=false e blocker com as alternativas tentadas."
+				testName := sanitizeTestName(strArg(step.Args, "test_name"))
+				solCode := strArg(step.Args, "solidity_code")
+				if err := ValidateFoundryCode(solCode); err != nil {
+					obs = err.Error()
+				} else {
+					passed, compiled, durMs, traceOut := e.toolRunCustomFoundryTest(ctx, testDir, testName, solCode)
+					parent := goalID
+					if hID != "" {
+						parent = hID
+					}
+					tID := uuid.NewString()
+					_ = e.store.UpsertExplorationNode(graph.ExplorationNode{
+						ID: tID, AuditID: sess.ID, ParentID: parent, Worker: "logic", Kind: "invariant_run",
+						Title:       fmt.Sprintf("Foundry [%s] compiled=%v passed=%v", testName, compiled, passed),
+						Description: fmt.Sprintf("Executado em %dms (FOUNDRY_OFFLINE=true).", durMs),
+						Status:      "confirmed", Severity: "info", Category: "invariant", Confidence: 0.95,
+						Evidence: map[string]any{"compiled": compiled, "passed": passed, "solidity_code": solCode, "output": traceOut},
+					})
+					_ = e.store.UpsertExplorationEdge(graph.ExplorationEdge{ID: uuid.NewString(), AuditID: sess.ID, FromID: parent, ToID: tID, Relation: "yields"})
+					obs = fmt.Sprintf("Foundry (compiled=%v, passed=%v, %dms):\n%s", compiled, passed, durMs, traceOut)
+					if okMeth, _, methReject := ValidatePoCMethodology(solCode, "", ""); !okMeth {
+						obs += "\n\n[ALERTA CRÍTICO DO VERIFICADOR METODOLÓGICO DE POC — FALSO POSITIVO DETECTADO]:\n" + methReject + "\nEsta PoC NÃO será aceita como VERIFIED-POC pelo Juiz. Corrija a metodologia ou descarte a hipótese com discard_hypothesis!"
+					}
+					_, _ = e.postChat(sess.ID, "tool", "logic", "tool_card", fmt.Sprintf("Foundry(%s) compiled=%v passed=%v", testName, compiled, passed), "```text\n"+truncateText(traceOut, 1400)+"\n```", nil)
+				}
+
+			case "confirm_finding":
+				hID := strArgAny(step.Args, "hypothesis_id")
+				parent := goalID
+				if hID != "" {
+					parent = hID
+				}
+				title := strArgAny(step.Args, "title", "summary", "name")
+				sev := strings.ToLower(strArgAny(step.Args, "severity"))
+				if sev == "" {
+					sev = "high"
+				}
+				cat := strArgAny(step.Args, "category")
+				if cat == "" {
+					cat = "economic"
+				}
+				desc := strArgAny(step.Args, "description", "details", "content")
+				impact := strArgAny(step.Args, "impact", "risk")
+				rem := strArgAny(step.Args, "remediation", "fix", "mitigation")
+				file := strArgAny(step.Args, "file", "path", "file_path", "filePath")
+				line := intArgAny(step.Args, 0, "line", "line_number")
+				fn := strArgAny(step.Args, "function", "fn", "function_name", "method")
+				if err := ValidateFindingFields(title, file, desc, impact, rem); err != nil {
+					obs = err.Error()
 					break
 				}
-			}
-			if snapNow, sErr := e.store.GetAuditSnapshot(sess.ID); sErr == nil {
-				if okVer, reason := VerifyObjectiveCompletion(snapNow, workDir, finalSummary, evidence, huntMode); !okVer {
-					finalSummary = ""
-					obs = reason
-					_, _ = e.postChat(sess.ID, "system", "planner", "tool_card", "Verificador Independente Recusou Conclusão", reason, nil)
+				if snap, err := e.store.GetAuditSnapshot(sess.ID); err == nil {
+					if dup, isDup := FindSemanticDuplicate(snap.ExplorationNodes, title, file, fn, desc); isDup {
+						obs = fmt.Sprintf("DUPLICADO BLOQUEADO: achado equivalente já confirmado (finding_id=%s, '%s'). Pivote para outro subsistema em 0%% de cobertura!", dup.ID, dup.Title)
+						_, _ = e.postChat(sess.ID, "tool", "planner", "tool_card", "Duplicado Bloqueado", obs, nil)
+						break
+					}
+				}
+
+				confirmedCount++
+				fID := uuid.NewString()
+				pocRunID := strArgAny(step.Args, "poc_run_id", "run_id")
+				hasPoC := false
+				var bindMeta map[string]any
+				if snapNow, sErr := e.store.GetAuditSnapshot(sess.ID); sErr == nil {
+					okBind, _, meta := ValidatePoCExecutionBinding(snapNow, pocRunID, parent, file, fn, title)
+					hasPoC = okBind
+					bindMeta = meta
+				}
+				verdict := EvaluateFindingDeterministic(sev, cat, desc, impact, hasPoC)
+				evMap := map[string]any{
+					"rule_id": "ARTEX-AUTONOMOUS", "proof_status": verdict.ProofStatus,
+					"economic_feasibility": verdict.EconomicFeasibility, "judge_critique": verdict.Critique,
+					"file": file, "line": line, "function": fn, "impact": impact,
+				}
+				for k, v := range bindMeta {
+					evMap[k] = v
+				}
+				node := graph.ExplorationNode{
+					ID: fID, AuditID: sess.ID, ParentID: parent, Worker: workerForCategory(cat), Kind: "finding",
+					Title: title, Description: desc, Status: "candidate", Severity: verdict.CalibratedSeverity, Category: cat, Confidence: verdict.Confidence, Remediation: rem,
+					Evidence: evMap,
+				}
+				_ = e.store.UpsertExplorationNode(node)
+				_ = e.store.UpsertExplorationEdge(graph.ExplorationEdge{ID: uuid.NewString(), AuditID: sess.ID, FromID: parent, ToID: fID, Relation: "supports"})
+
+				// ChainArtex v5 Inline PoC-Prover: immediately prove High/Critical findings using the Reserved Verification Vault!
+				if !hasPoC && (sev == "critical" || sev == "high") && guard.VerificationBudgetRemaining() >= 25000 && !guard.StopRequested() {
+					pFiles, _ := evm.LoadSolidityFiles(workDir)
+					if len(pFiles) > 0 || strings.HasPrefix(sess.TargetPath, "addr:") {
+						pHier := evm.BuildInheritanceGraph(pFiles)
+						node.Evidence["poc_attempted"] = true
+						pocRes := e.RunPoCProverWorker(ctx, &sess, workDir, client, guard, node, pFiles, pHier)
+						if pocRes.Verified {
+							hasPoC = true
+							verdict = EvaluateFindingDeterministic(sev, cat, desc, impact, true)
+							node.Severity = verdict.CalibratedSeverity
+							node.Confidence = verdict.Confidence
+							node.Evidence["proof_status"] = "VERIFIED-POC"
+							node.Evidence["poc_run_id"] = pocRes.RunID
+							node.Evidence["poc_test_name"] = pocRes.TestName
+							node.Evidence["poc_code"] = pocRes.SolidityCode
+							node.Evidence["poc_output"] = truncateText(pocRes.Output, 2000)
+							_ = e.store.UpsertExplorationNode(node)
+							if verdict.CalibratedSeverity == "critical" {
+								guard.MarkVerifiedCritical()
+							}
+						} else {
+							node.Evidence["poc_diagnostic"] = pocRes.Summary
+							_ = e.store.UpsertExplorationNode(node)
+						}
+					}
+				} else if hasPoC && verdict.CalibratedSeverity == "critical" {
+					guard.MarkVerifiedCritical()
+				}
+				if e.store != nil {
+					_ = e.store.UpsertEvidenceRecord(graph.EvidenceRecord{
+						AuditID:      sess.ID,
+						ContractName: filepath.Base(file),
+						ArtifactPath: file,
+						HypothesisID: parent,
+						Kind:         "finding",
+						Title:        title,
+						Summary:      fmt.Sprintf("[%s | %s] %s (%s): %s", verdict.CalibratedSeverity, verdict.ProofStatus, title, fn, truncateText(desc, 350)),
+						Confidence:   verdict.Confidence,
+					})
+				}
+
+				obs = fmt.Sprintf("Candidato registrado, ainda sujeito à revisão (finding_id=%s, severity=%s, proof=%s). %s", fID, verdict.CalibratedSeverity, verdict.ProofStatus, verdict.EconomicFeasibility)
+				_, _ = e.postChat(sess.ID, "tool", "economic", "finding_card", fmt.Sprintf("[%s | %s] %s", strings.ToUpper(verdict.CalibratedSeverity), verdict.ProofStatus, title),
+					fmt.Sprintf("**Local:** `%s:%d` (`%s`)\n\n%s\n\n**Impacto:** %s\n\n**Juiz Econômico:** %s\n\n**Remediação:** %s", file, line, fn, desc, impact, verdict.EconomicFeasibility, rem), nil)
+
+			case "run_creative_mutator":
+				sub := strArgAny(step.Args, "subdir")
+				targetDir := workDir
+				if sub != "" {
+					if p, err := ValidateReadPath(workDir, sub); err == nil {
+						targetDir = p
+					}
+				}
+				mFiles, _ := evm.LoadSolidityFiles(targetDir)
+				snap, _ := e.store.GetAuditSnapshot(sess.ID)
+				obs, _ = e.RunCreativeBridgeMutator(ctx, &sess, targetDir, e.fastClientForSession(sess), guard, mFiles, snap.ExplorationNodes, goalID)
+
+			case "run_auto_invariant_campaign":
+				sub := strArgAny(step.Args, "subdir")
+				targetDir := workDir
+				if sub != "" {
+					if p, err := ValidateReadPath(workDir, sub); err == nil {
+						targetDir = p
+					}
+				}
+				focus := strArgAny(step.Args, "focus", "description")
+				fFiles, _ := evm.LoadSolidityFiles(targetDir)
+				invRes := e.RunAutoInvariantFuzzerCampaign(ctx, &sess, targetDir, client, guard, fFiles, focus, goalID)
+				obs = invRes.Summary
+
+			case "discard_hypothesis":
+				discardedCount++
+				hID := strArgAny(step.Args, "hypothesis_id")
+				parent := goalID
+				if hID != "" {
+					parent = hID
+				}
+				reason := strArgAny(step.Args, "reason", "description")
+				dID := uuid.NewString()
+				_ = e.store.UpsertExplorationNode(graph.ExplorationNode{
+					ID: dID, AuditID: sess.ID, ParentID: parent, Worker: "planner", Kind: "discarded",
+					Title: "Hipótese Refutada", Description: reason, Status: "discarded", Severity: "info", Category: "logic", Confidence: 1.0,
+				})
+				_ = e.store.UpsertExplorationEdge(graph.ExplorationEdge{ID: uuid.NewString(), AuditID: sess.ID, FromID: parent, ToID: dID, Relation: "refutes"})
+				obs = "Hipótese descartada. Pivote para a próxima camada."
+				_, _ = e.postChat(sess.ID, "tool", "planner", "tool_card", "Hipótese Descartada", reason, nil)
+
+			case "register_protocol_asset":
+				proxyType := strArgAny(step.Args, "proxy_type")
+				if proxyType == "" && (strArgAny(step.Args, "is_proxy") == "true" || strArgAny(step.Args, "implementation") != "") {
+					proxyType = "eip1967"
+				}
+				if b, ok := step.Args["is_proxy"].(bool); ok && b && proxyType == "" {
+					proxyType = "eip1967"
+				}
+				rec := graph.ProtocolRecord{
+					ProtocolName:   strArgAny(step.Args, "protocol_name", "protocol", "name"),
+					Slug:           strArgAny(step.Args, "slug"),
+					Chain:          strArgAny(step.Args, "chain", "network"),
+					ChainID:        int64(intArgAny(step.Args, 1, "chain_id")),
+					Address:        strArgAny(step.Args, "address"),
+					Role:           firstNonEmpty(strArgAny(step.Args, "role"), strArgAny(step.Args, "contract_name", "contract")),
+					ProxyType:      proxyType,
+					Implementation: strArgAny(step.Args, "implementation"),
+					RepoURL:        strArgAny(step.Args, "repo_url"),
+					ProvenanceURL:  strArgAny(step.Args, "docs_url", "provenance_url"),
+					Verified:       true,
+				}
+				if err := e.store.UpsertProtocolRecord(rec); err != nil {
+					obs = "Erro register_protocol_asset: " + err.Error()
+				} else {
+					obs = fmt.Sprintf("Ativo registrado no Protocol Registry persistente: %s (%s @ chain=%s).", rec.ProtocolName, rec.Address, rec.Chain)
+				}
+				_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "Protocol Registry Upsert", obs, nil)
+
+			case "lookup_protocol_registry":
+				q := strArgAny(step.Args, "query", "protocol", "address")
+				items, err := e.store.SearchProtocolRegistry(q, 25)
+				if err != nil {
+					obs = "Erro lookup_protocol_registry: " + err.Error()
+				} else if len(items) == 0 {
+					obs = "Nenhum registro encontrado no Protocol Registry para: " + q
+				} else {
+					var sb strings.Builder
+					sb.WriteString(fmt.Sprintf("Protocol Registry (%d registros):\n", len(items)))
+					for _, it := range items {
+						sb.WriteString(fmt.Sprintf("- %s | chain=%s (%d) | addr=%s | role=%s | proxy=%s (impl=%s) | source=%s | repo=%s\n",
+							it.ProtocolName, it.Chain, it.ChainID, it.Address, it.Role, it.ProxyType, it.Implementation, it.SourceProvider, it.RepoURL))
+					}
+					obs = sb.String()
+				}
+				_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "Protocol Registry Lookup", truncateText(obs, 1600), nil)
+
+			case "record_evidence":
+				evRec := graph.EvidenceRecord{
+					AuditID:         sess.ID,
+					ContractName:    strArgAny(step.Args, "contract_name", "contract"),
+					ContractAddress: strArgAny(step.Args, "contract_address", "address"),
+					ArtifactPath:    strArgAny(step.Args, "file_path", "file", "artifact_path"),
+					HypothesisID:    strArgAny(step.Args, "hypothesis_id"),
+					BlockNumber:     int64(intArgAny(step.Args, 0, "block_number", "block")),
+					VersionTag:      strArgAny(step.Args, "version_tag", "version"),
+					Kind:            strArgAny(step.Args, "kind"),
+					Title:           strArgAny(step.Args, "title", "function_name", "function"),
+					Summary:         strArgAny(step.Args, "summary", "description"),
+					Confidence:      0.9,
+				}
+				if err := e.store.UpsertEvidenceRecord(evRec); err != nil {
+					obs = "Erro record_evidence: " + err.Error()
+				} else {
+					obs = fmt.Sprintf("Evidência estruturada gravada (contrato=%s, hipótese=%s, bloco=%d).", evRec.ContractName, evRec.HypothesisID, evRec.BlockNumber)
+				}
+				_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "Structured Evidence Recorded", obs, nil)
+
+			case "query_evidence":
+				contractFilter := strArgAny(step.Args, "contract_name", "contract")
+				hypFilter := strArgAny(step.Args, "hypothesis_id")
+				verFilter := strArgAny(step.Args, "version_tag", "version")
+				blockFilter := int64(intArgAny(step.Args, 0, "block_number", "block"))
+				recs, err := e.store.QueryEvidenceRecords(sess.ID, contractFilter, hypFilter, verFilter, blockFilter, 30)
+				if err != nil {
+					obs = "Erro query_evidence: " + err.Error()
+				} else if len(recs) == 0 {
+					obs = "Nenhuma evidência estruturada encontrada com os filtros informados."
+				} else {
+					var sb strings.Builder
+					sb.WriteString(fmt.Sprintf("Evidências estruturadas (%d):\n", len(recs)))
+					for _, r := range recs {
+						sb.WriteString(fmt.Sprintf("- [%s] contract=%s title=%s hyp=%s block=%d ver=%s: %s\n",
+							r.Kind, r.ContractName, r.Title, r.HypothesisID, r.BlockNumber, r.VersionTag, r.Summary))
+					}
+					obs = sb.String()
+				}
+				_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "Structured Evidence Query", truncateText(obs, 1600), nil)
+
+			case "finish":
+				if hints := guard.DrainUserHints(); len(hints) > 0 {
+					history = appendLiveUserHints(history, hints)
+					continue
+				}
+				finalSummary = strArgAny(step.Args, "summary", "description")
+				if strings.TrimSpace(finalSummary) == "" {
+					obs = "Informe a resposta ao pedido em summary antes de concluir."
 					break
 				}
-			}
-			if e.store != nil && activeCheckpointID != "" {
-				_ = e.store.CompleteCheckpoint(activeCheckpointID, "completed", "mission_completed")
-			}
-			completionStatus = graph.AuditCompleted
-			goto complete
+				evidence := strings.TrimSpace(strArg(step.Args, "evidence"))
+				if huntMode {
+					met, _ := step.Args["objective_met"].(bool)
+					blocker := strings.TrimSpace(strArg(step.Args, "blocker"))
+					if !met && blocker != "" {
+						completionStatus = graph.AuditWaitingInput
+						finalSummary += "\n\nImpedimento pendente: " + blocker
+						if e.store != nil && activeCheckpointID != "" {
+							_ = e.store.CompleteCheckpoint(activeCheckpointID, "completed", "waiting_input")
+						}
+						goto complete
+					}
+					if !met || evidence == "" {
+						finalSummary = ""
+						obs = "O pedido ainda não foi demonstrado como atendido. Continue autonomamente pelas pistas pendentes ou escolha outra abordagem. Para concluir, informe objective_met=true e evidence ligando os resultados ao pedido mais recente. Se houver impedimento externo real, informe objective_met=false e blocker com as alternativas tentadas."
+						break
+					}
+				}
+				if snapNow, sErr := e.store.GetAuditSnapshot(sess.ID); sErr == nil {
+					if okVer, reason := VerifyObjectiveCompletion(snapNow, workDir, finalSummary, evidence, huntMode); !okVer {
+						finalSummary = ""
+						obs = reason
+						_, _ = e.postChat(sess.ID, "system", "planner", "tool_card", "Verificador Independente Recusou Conclusão", reason, nil)
+						break
+					}
+				}
+				if e.store != nil && activeCheckpointID != "" {
+					_ = e.store.CompleteCheckpoint(activeCheckpointID, "completed", "mission_completed")
+				}
+				completionStatus = graph.AuditCompleted
+				goto complete
 
 			default:
 				obs = "Ferramenta desconhecida: " + step.Action
@@ -1147,11 +1148,11 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 	}
 
 complete:
-	ExtractAndStoreMissionLessons(e.store, sess, workDir)
 	approvedFindings, refutedFindings, judgeSection := 0, 0, ""
 	if completionStatus == graph.AuditCompleted && !guard.StopRequested() && ctx.Err() == nil {
 		_, approvedFindings, refutedFindings, judgeSection = e.RunFinalVerificationAndJudgePhase(ctx, &sess, workDir, client, guard)
 	}
+	ExtractAndStoreMissionLessons(e.store, sess, workDir)
 	if guard.StopRequested() || ctx.Err() != nil {
 		completionStatus = graph.AuditPaused
 		finalSummary = "Missão pausada por solicitação de parada ou interrupção da execução. Os dados salvos foram preservados; o objetivo não foi marcado como concluído."

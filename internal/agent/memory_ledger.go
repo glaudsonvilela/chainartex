@@ -328,6 +328,10 @@ func ExtractAndStoreMissionLessons(store *storage.Store, sess graph.AuditSession
 		return
 	}
 
+	// Rebuild derived lessons so a later refutation revokes earlier credit.
+	if err := store.ClearDerivedMissionLessons(sess.ID); err != nil {
+		return
+	}
 	patternKey := "global_evm"
 	nameLow := strings.ToLower(sess.Name + " " + sess.Objective)
 	switch {
@@ -356,7 +360,7 @@ func ExtractAndStoreMissionLessons(store *storage.Store, sess graph.AuditSession
 				NextCreativeMutation: "Pivotar desta superfície protegida para composição multi-transação (callbacks, arredondamento 1-wei, doação direta ou invariantes de estado cross-contract).",
 			})
 		case "finding":
-			if n.Status == "confirmed" && fmt.Sprintf("%v", n.Evidence["proof_status"]) == "VERIFIED-POC" {
+			if n.Status == "confirmed" && boolFromEvidence(n.Evidence, "judge_approved") && fmt.Sprintf("%v", n.Evidence["proof_status"]) == "VERIFIED-POC" {
 				_ = store.UpsertAdversarialLesson(graph.AdversarialLesson{
 					AuditID:              sess.ID,
 					PatternKey:           patternKey,
@@ -368,7 +372,7 @@ func ExtractAndStoreMissionLessons(store *storage.Store, sess graph.AuditSession
 			}
 		case "invariant_run":
 			outStr := fmt.Sprintf("%v", n.Evidence["output"])
-			if strings.Contains(outStr, "[FAIL") {
+			if boolFromEvidence(n.Evidence, "counterexample_reviewed") && boolFromEvidence(n.Evidence, "compiled") && !boolFromEvidence(n.Evidence, "passed") && strings.Contains(outStr, "[FAIL") {
 				_ = store.UpsertAdversarialLesson(graph.AdversarialLesson{
 					AuditID:              sess.ID,
 					PatternKey:           patternKey,

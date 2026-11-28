@@ -7,7 +7,7 @@ Implementar melhorias no motor de descobertas, missões cooperativas com progres
 ## Estado atual
 
 - Base: `a41d448` em `main`, repositório `glaudsonvilela/chainartex`.
-- Etapa atual: **0 — plano registrado; implementação ainda não iniciada**.
+- Etapa atual: **1 concluída — próxima etapa: fila cooperativa persistente**.
 - Fonte de produção: `/opt/chainartex` na VM `sherlock-v62`.
 - Checkout de desenvolvimento: `/mnt/sherlock-ssd/chainartex`.
 - Produção ainda não alterada por esta campanha.
@@ -15,7 +15,7 @@ Implementar melhorias no motor de descobertas, missões cooperativas com progres
 ## Plano em commits incrementais
 
 - [x] 0. Registrar este documento antes de alterar o código.
-- [ ] 1. Corrigir provas, cobertura, fechamento e memória; adicionar regressões.
+- [x] 1. Corrigir provas, cobertura, fechamento e memória; adicionar regressões.
 - [ ] 2. Persistir missões cooperativas, fila sem perda, deduplicação e recuperação; integrar workers.
 - [ ] 3. Expor progresso compreensível e quadro de campanha na interface; detalhes técnicos expansíveis.
 - [ ] 4. Executar testes, build e smoke tests; implantar com backup e verificar serviços.
@@ -52,3 +52,9 @@ Rodar regressões e `go test ./...`, testes de concorrência das novas funções
 ## Próxima ação ao retomar
 
 Implementar etapa 1 em `internal/agent/verifier.go`, `internal/evm/coverage.go`, `internal/agent/memory_ledger.go` e respectivos testes. Verificar compatibilidade dos produtores de evidência antes de endurecer os consumidores.
+
+## Entrega da etapa 1
+
+Regressões de conclusão pendente, rótulo sem prova, comentário/asserção trivial e cobertura de teste reprovado agora passam. Candidatos têm status próprio; juiz final promove aprovados. Memória extraída após revisão e revoga conclusões derivadas antigas; falha genérica de teste não vira anomalia aprendida. `go test ./...` passou em 28/11/2026. Verificação léxica reduz falsos vínculos, mas não substitui revisão semântica independente. Produção permanece intacta.
+
+Próxima ação: implementar quests persistentes e recuperação, integrar squad e ferramentas de retomar/adiar, adicionar API de campanha.

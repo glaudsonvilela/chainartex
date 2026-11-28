@@ -486,3 +486,10 @@ func (s *Store) QueryAdversarialLessons(patternHint string, limit int) ([]graph.
 	}
 	return out, rows.Err()
 }
+
+// ClearDerivedMissionLessons revokes generated conclusions before rebuilding
+// a mission's ledger from its latest independently reviewed results.
+func (s *Store) ClearDerivedMissionLessons(auditID string) error {
+	_, err := s.db.Exec(`DELETE FROM adversarial_lessons WHERE audit_id=? AND lesson_type IN ('verified_exploit','state_anomaly')`, auditID)
+	return err
+}
