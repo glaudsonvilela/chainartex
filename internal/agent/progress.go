@@ -2,11 +2,18 @@ package agent
 
 import "strings"
 
+type TechnicalExplanation struct {
+	Method   string `json:"method"`
+	Evidence string `json:"evidence"`
+	Limit    string `json:"limit"`
+}
+
 type ProgressExplanation struct {
-	Stage  string `json:"stage"`
-	Now    string `json:"now"`
-	Result string `json:"result"`
-	Next   string `json:"next"`
+	Technical TechnicalExplanation `json:"technical"`
+	Stage     string               `json:"stage"`
+	Now       string               `json:"now"`
+	Result    string               `json:"result"`
+	Next      string               `json:"next"`
 }
 
 func explainProgress(role, agent, kind, title, content string, meta map[string]any) ProgressExplanation {
@@ -116,5 +123,40 @@ func explainProgress(role, agent, kind, title, content string, meta map[string]a
 			p.Next = "Resolver a pendência antes de tratar a suspeita como comprovada."
 		}
 	}
+	p.Technical = explainTechnical(role, kind, title, content, action, p)
 	return p
+}
+
+func explainTechnical(role, kind, title, content, action string, p ProgressExplanation) TechnicalExplanation {
+	t := TechnicalExplanation{
+		Method:   "Etapa registrada: " + title,
+		Evidence: "Ainda não há saída de execução nesta mensagem.",
+		Limit:    "Este registro isolado não comprova uma vulnerabilidade; é necessário vincular a execução à hipótese e revisar o resultado.",
+	}
+	switch action {
+	case "inspect_onchain_contract":
+		t.Method = "Inspeção RPC do bytecode e storage; resolução de implementação por EIP-1167/EIP-1967 e busca de código verificado."
+	case "search_web", "search_github", "read_web_page", "git_clone_repo":
+		t.Method = "Descoberta de fontes com " + action + "; conferir identidade, versão e correspondência com o contrato implantado."
+	case "call_view_function":
+		t.Method = "Consulta de leitura ao RPC usando assinatura ABI; selector e tipos de retorno precisam corresponder ao contrato."
+	case "spawn_worker_squad", "resume_worker_quests":
+		t.Method = "Fila SQLite persistente, distribuição com aquisição atômica e até três workers concorrentes; repasses preservam a origem da tarefa."
+	case "test_hypothesis_foundry", "test_on_anvil_fork", "run_stateful_fuzzer":
+		t.Method = "Experimento EVM via " + action + "; compilação, execução e asserções são verificações distintas."
+	default:
+		if action != "" {
+			t.Method = "Ferramenta/ação selecionada: " + action + ". " + p.Now
+		}
+	}
+	if role == "tool" {
+		t.Evidence = "Trecho da saída registrada: " + truncateText(strings.TrimSpace(content), 700)
+		t.Limit = p.Result + " " + p.Next
+	} else if strings.TrimSpace(content) != "" {
+		t.Evidence = "Relato do agente, ainda não equivalente a saída de ferramenta: " + truncateText(strings.TrimSpace(content), 500)
+	}
+	if strings.Contains(strings.ToLower(title+" "+content), "decode") {
+		t.Limit = "Falha de decodificação ABI pode indicar tipos de retorno incorretos; não demonstra defeito no contrato. Conferir ABI verificada antes de repetir."
+	}
+	return t
 }

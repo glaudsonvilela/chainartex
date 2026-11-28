@@ -27,3 +27,15 @@ func TestProgressDoesNotPromoteToolOutputToProof(t *testing.T) {
 		t.Fatal(p)
 	}
 }
+
+func TestProgressIncludesTechnicalAndSimpleExplanation(t *testing.T) {
+	for _, role := range []string{"assistant", "tool", "system"} {
+		p := explainProgress(role, "recon", "tool_card", "ABI call", "Erro: ABI decode failed", map[string]any{"action": "call_view_function"})
+		if p.Now == "" || p.Result == "" || p.Next == "" || p.Technical.Method == "" || p.Technical.Evidence == "" {
+			t.Fatalf("missing explanation: %+v", p)
+		}
+		if !strings.Contains(p.Technical.Limit, "não demonstra defeito") {
+			t.Fatal(p.Technical)
+		}
+	}
+}

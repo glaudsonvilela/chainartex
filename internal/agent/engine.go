@@ -939,7 +939,7 @@ func (e *Engine) runTxForensicsLoop(ctx context.Context, sess graph.AuditSession
 	// Inspect target contract if present
 	if txRep.To != "" {
 		if cRep, err := evm.InspectContractOnChain(ctx, txRep.To, rpcURL, e.cfg.WorkspaceDir, e.cfg.EtherscanAPIKey, e.cfg.HeimdallBin); err == nil && cRep.IsContract {
-			cMsg := fmt.Sprintf("Alvo `%s` | Proxy EIP-1967: **%v** (impl=`%s`) | Fonte: **%s**\n%s",
+			cMsg := fmt.Sprintf("Alvo `%s` | Proxy: **%v** (impl=`%s`) | Fonte: **%s**\n%s",
 				cRep.Address, cRep.Proxy.IsProxy, cRep.Proxy.Implementation, cRep.SourceProvider, evm.FormatBytecodeSummary(cRep.Bytecode))
 			_, _ = e.postChat(sess.ID, "tool", "static", "tool_card", "Target Contract & Proxy Inspection", cMsg, nil)
 		}
@@ -981,7 +981,7 @@ func (e *Engine) runAddressAuditLoop(ctx context.Context, sess graph.AuditSessio
 
 	proxyLine := "Não é proxy EIP-1967"
 	if cRep.Proxy.IsProxy {
-		proxyLine = fmt.Sprintf("**Proxy EIP-1967 detectado!** Implementation=`%s` | Admin=`%s` | Beacon=`%s`", cRep.Proxy.Implementation, cRep.Proxy.Admin, cRep.Proxy.Beacon)
+		proxyLine = fmt.Sprintf("**Proxy detectado!** Implementation=`%s` | Admin=`%s` | Beacon=`%s`", cRep.Proxy.Implementation, cRep.Proxy.Admin, cRep.Proxy.Beacon)
 	}
 	onChainMsg := fmt.Sprintf(
 		"ChainID: `%d` | Contrato: **%v** | Saldo ETH (wei): `%s`\n%s\nFonte: **%s** (%d arquivo(s) `.sol`)\n\n%s",

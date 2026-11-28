@@ -29,12 +29,12 @@ const (
 	slotZeppelinAdmin = "0x10d6a54a4754c8869d6886b5f5d7fbfa5b4522237ea5c60d11bc4e7a1ff9390b"
 
 	// Common ERC-20 / DeFi event topics
-	topicTransfer   = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
-	topicApproval   = "0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925"
-	topicUniV2Swap  = "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822"
-	topicUniV3Swap  = "0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67"
-	topicWETHDep    = "0xe1fffcc4923d04b559f4d29a8bfc6cda04eb5b0d3c460751c2402c5c5cc9109c"
-	topicWETHWdr    = "0x7fcf532c15f0a6db0bd6d0e038bea71d30d808c7d98cb3bf7268a95bf5081b65"
+	topicTransfer  = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
+	topicApproval  = "0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925"
+	topicUniV2Swap = "0xd78ad95fa46c994b6551d0da85fc275fe613ce37657fb8d5e3d130840159d822"
+	topicUniV3Swap = "0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67"
+	topicWETHDep   = "0xe1fffcc4923d04b559f4d29a8bfc6cda04eb5b0d3c460751c2402c5c5cc9109c"
+	topicWETHWdr   = "0x7fcf532c15f0a6db0bd6d0e038bea71d30d808c7d98cb3bf7268a95bf5081b65"
 )
 
 type ChainPreset struct {
@@ -156,7 +156,26 @@ func (c *RPCClient) GetBalance(ctx context.Context, addr string) (*big.Int, erro
 	return parseHexBigInt(hexStr), nil
 }
 
+// MinimalProxyImplementation recognizes only the exact EIP-1167 runtime, not
+// an arbitrary PUSH20 or a delegatecall embedded in unrelated bytecode.
+func MinimalProxyImplementation(code string) string {
+	clean := strings.TrimPrefix(strings.ToLower(code), "0x")
+	if len(clean) != 90 || !strings.HasPrefix(clean, "363d3d373d3d3d363d73") || !strings.HasSuffix(clean, "5af43d82803e903d91602b57fd5bf3") {
+		return ""
+	}
+	raw, err := hex.DecodeString(clean)
+	if err != nil || len(raw) != 45 {
+		return ""
+	}
+	addr := clean[20:60]
+	if addr == strings.Repeat("0", 40) {
+		return ""
+	}
+	return "0x" + addr
+}
+
 type ProxyInfo struct {
+	Type           string `json:"type,omitempty"`
 	IsProxy        bool   `json:"is_proxy"`
 	Implementation string `json:"implementation,omitempty"`
 	Admin          string `json:"admin,omitempty"`
@@ -223,6 +242,7 @@ func InspectContractOnChain(
 		if implSlot, err := rpc.GetStorageAt(ctx, address, slot); err == nil {
 			if implAddr := extractSlotAddress(implSlot); implAddr != "" {
 				rep.Proxy.IsProxy = true
+				rep.Proxy.Type = "storage_proxy"
 				rep.Proxy.Implementation = implAddr
 				break
 			}
@@ -240,9 +260,18 @@ func InspectContractOnChain(
 		if beaconAddr := extractSlotAddress(beaconSlot); beaconAddr != "" {
 			rep.Proxy.IsProxy = true
 			rep.Proxy.Beacon = beaconAddr
+			rep.Proxy.Type = "beacon"
 		}
 	}
 
+	// A minimal clone has its immutable target in runtime code, not storage.
+	if impl := MinimalProxyImplementation(code); impl != "" {
+		rep.Proxy.IsProxy = true
+		rep.Proxy.Implementation = impl
+		rep.Proxy.Type = "eip1167"
+		rep.Proxy.Admin = ""
+		rep.Proxy.Beacon = ""
+	}
 	// Target code/source address: implementation if proxy, else contract itself
 	inspectAddr := address
 	inspectCode := code
@@ -669,22 +698,22 @@ type TransferEvent struct {
 }
 
 type TxForensicReport struct {
-	TxHash        string          `json:"tx_hash"`
-	ChainID       int64           `json:"chain_id"`
-	RPCURL        string          `json:"rpc_url"`
-	BlockNumber   int64           `json:"block_number"`
-	From          string          `json:"from"`
-	To            string          `json:"to"`
-	ValueWei      string          `json:"value_wei"`
-	Status        string          `json:"status"` // success | reverted
-	GasUsed       int64           `json:"gas_used"`
-	LogCount      int             `json:"log_count"`
-	Transfers     []TransferEvent `json:"transfers"`
-	SwapEvents    int             `json:"swap_events"`
-	ApprovalCount int             `json:"approval_count"`
+	TxHash        string            `json:"tx_hash"`
+	ChainID       int64             `json:"chain_id"`
+	RPCURL        string            `json:"rpc_url"`
+	BlockNumber   int64             `json:"block_number"`
+	From          string            `json:"from"`
+	To            string            `json:"to"`
+	ValueWei      string            `json:"value_wei"`
+	Status        string            `json:"status"` // success | reverted
+	GasUsed       int64             `json:"gas_used"`
+	LogCount      int               `json:"log_count"`
+	Transfers     []TransferEvent   `json:"transfers"`
+	SwapEvents    int               `json:"swap_events"`
+	ApprovalCount int               `json:"approval_count"`
 	BalanceDeltas map[string]string `json:"balance_deltas"`
-	CastTrace     string          `json:"cast_trace"`
-	Anomalies     []string        `json:"anomalies"`
+	CastTrace     string            `json:"cast_trace"`
+	Anomalies     []string          `json:"anomalies"`
 }
 
 // InvestigateTransaction performs full on-chain tx forensics: receipt decoding, balance deltas, multi-hop fund flow, and `cast run` call trace replay.

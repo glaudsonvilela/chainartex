@@ -258,6 +258,47 @@ func (e *Engine) toolReadWebPage(ctx context.Context, raw string) string {
 	}
 	return jsonResearch(p)
 }
+
+// Reject demonstrably unrelated search results. This is a relevance gate,
+// never evidence that a source is official or that no source exists.
+func relevantResearchResult(query, link, title, description string) bool {
+	u, err := url.Parse(link)
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	text := strings.ToLower(link + " " + title + " " + description)
+	terms := 0
+	matches := 0
+	for _, term := range strings.Fields(strings.ToLower(query)) {
+		term = strings.Trim(term, "\"'(),")
+		if strings.HasPrefix(term, "site:") {
+			scope, err := url.Parse("https://" + strings.TrimPrefix(term, "site:"))
+			if err != nil || scope.Hostname() == "" {
+				return false
+			}
+			host := strings.ToLower(u.Hostname())
+			if host != scope.Hostname() && !strings.HasSuffix(host, "."+scope.Hostname()) {
+				return false
+			}
+			if !strings.HasPrefix(strings.ToLower(u.Path), strings.ToLower(scope.Path)) {
+				return false
+			}
+			continue
+		}
+		if len(term) < 3 {
+			continue
+		}
+		if strings.HasPrefix(term, "0x") && len(term) == 42 && !strings.Contains(text, term) {
+			return false
+		}
+		terms++
+		if strings.Contains(text, term) {
+			matches++
+		}
+	}
+	return terms == 0 || matches > 0
+}
+
 func (e *Engine) toolSearchWeb(ctx context.Context, query string) string {
 	query = strings.TrimSpace(query)
 	if query == "" || len(query) > 500 {
@@ -280,11 +321,18 @@ func (e *Engine) toolSearchWeb(ctx context.Context, query string) string {
 	if err := xml.Unmarshal(b, &feed); err != nil {
 		return "A busca não retornou um feed válido. Use outra ferramenta de descoberta."
 	}
+	relevant := feed.Channel.Items[:0]
+	for _, item := range feed.Channel.Items {
+		if relevantResearchResult(query, item.Link, item.Title, item.Description) {
+			relevant = append(relevant, item)
+		}
+	}
+	feed.Channel.Items = relevant
 	if len(feed.Channel.Items) > 10 {
 		feed.Channel.Items = feed.Channel.Items[:10]
 	}
 	if len(feed.Channel.Items) == 0 {
-		return jsonResearch(map[string]any{"query": query, "source": source, "results": []string{}, "notice": "O mecanismo não forneceu resultados. Isso não prova que o protocolo não existe. Evite repetir a mesma busca vazia; outras ferramentas disponíveis são search_protocols, search_github, list_github_org_repos e read_web_page."})
+		return jsonResearch(map[string]any{"query": query, "source": source, "results": []string{}, "notice": "O mecanismo não forneceu resultados relevantes (ausentes ou descartados pelo filtro de identidade/domínio). Isso não prova que o protocolo não existe. Evite repetir a mesma busca vazia; outras ferramentas disponíveis são search_protocols, search_github, list_github_org_repos e read_web_page."})
 	}
 	return jsonResearch(map[string]any{"query": query, "source": source, "results": feed.Channel.Items, "notice": "Resultados de busca são pistas, não confirmação de identidade. Abra e confira as fontes oficiais; nenhuma relevância é garantida."})
 }

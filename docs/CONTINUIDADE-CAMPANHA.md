@@ -105,3 +105,9 @@ As regressões demonstram correções de integridade e retomada; não demonstram
 ## Correção de reconhecimento — em andamento
 
 Pedido: corrigir dificuldades observadas na missão de 28/11. Evidências: clone EIP-1167 marcado como não proxy; buscas RSS irrelevantes; consultas GitHub confundindo arquivo com repositório; ABI decompilada incerta; nenhuma delegação inicial. Plano: detectar clones exatos, filtrar resultados por identidade/domínio, preservar erros HTTP do GitHub, orientar recuperação e delegação com base em arquivos existentes. Validar regressões antes de implantar; preservar missão ativa.
+
+### Explicação em dois níveis — implementação
+
+Cada nova mensagem não humana passa a persistir `metadata.progress.technical` com método, evidência disponível e limite da conclusão. A interface apresenta “Em palavras simples” e “Explicação técnica”, mantendo o registro integral expansível. Evidências são trechos identificados como saída de ferramenta ou relato do agente, sem promover relato a prova. Mensagens antigas indicam quando não possuem explicação técnica estruturada.
+
+Reconhecimento: suporte ao runtime exato EIP-1167 no inspetor e radar; implementação fixa não recebe pontuação de upgradeabilidade. Busca web rejeita resultados incompatíveis com endereço exato/site; isso é filtro heurístico, não certificação de fonte oficial. GitHub rejeita consulta de arquivo no endpoint de repositórios e preserva erro HTTP. Prompt orienta ABI verificada, URL confirmada e delegação de perguntas independentes com arquivos reais; não força tarefas fictícias nem garante comportamento do modelo.

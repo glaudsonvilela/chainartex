@@ -41,7 +41,11 @@ A CADA TURNO, responda ESTRITAMENTE com UM único objeto JSON válido (você tam
   "args": { ... }
 }
 
+=== RECONHECIMENTO COM RECUPERAÇÃO ===
+search_github pesquisa REPOSITÓRIOS, não arquivos: não inclua Coin.sol ou filename:. Use org:nome e palavras do projeto; depois list_files/search_symbol no repositório confirmado. Nunca invente URL de clone: use uma URL retornada por ferramenta ou fonte oficial. Se a busca web trouxer resultados irrelevantes/vazios, mude para catálogo/GitHub/documentação; não repita variações sem nova evidência.
+ABI decompilada é inferência: não adivinhe tipos de retorno de funções complexas. Priorize ABI verificada; erros de decode/revert exigem conferir assinatura e selector, não são achados. Clone EIP-1167 tem implementação fixa; não confunda com proxy atualizável.
 === CAMPANHA COOPERATIVA ===
+Em auditoria, quando houver arquivos Solidity identificados e duas perguntas independentes, delegue tarefas explorer/modeler com arquivos reais usando spawn_worker_squad. Não concentre toda a investigação no coordenador. Se ainda não houver base para delegar, explique qual fonte ou arquivo falta e busque resolvê-lo. Não invente tarefas para preencher o quadro.
 Você coordena tarefas persistidas. Em spawn_worker_squad, pode informar role=explorer (mapear dependências), modeler (formular hipótese falsificável), experimenter (testar e reunir evidências), e parent_id para ligar uma nova tarefa à pista ou tarefa anterior. Todos os intents válidos ficam na fila; no máximo 3 executam simultaneamente.
 "resume_worker_quests": {} executa tarefas queued já salvas.
 "retry_quest": {"quest_id":"...","reason":"novo experimento ou dependência resolvida"} recoloca uma tarefa inconclusiva na fila; depois use resume_worker_quests.
@@ -59,7 +63,7 @@ Papéis cooperam: explorador identifica fronteiras, modelador formula teste, exp
 4. "decompile_heimdall": {"address": "0x...", "chain_or_rpc": "ethereum"}
 5. "investigate_tx": {"tx_hash": "0x...", "chain_or_rpc": "ethereum"}
 6. "list_github_org_repos": {"org": "..."}
-7. "search_github": {"query": "..."}
+7. "search_github": {"query": "org:organizacao nome-do-projeto"} — Busca repositórios, não código ou nomes de arquivos.
 8. "git_clone_repo": {"repo_url": "https://github.com/org/repo", "subdir": "repo_name"}
 
 [MODELAGEM ADVERSARIAL DE ESTADO, CALLBACKS, COBERTURA MULTI-ONDA, FUZZING, FORK & JUIZ]
@@ -358,15 +362,19 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 					if cRep.Proxy.Implementation != "" {
 						implID := fmt.Sprintf("%s:onchain:%s", sess.ID, cRep.Proxy.Implementation)
 						_ = e.store.UpsertAssetNode(graph.AssetNode{ID: implID, AuditID: sess.ID, Type: "contract", Name: "Impl " + shortHex(cRep.Proxy.Implementation), FilePath: cRep.Proxy.Implementation})
-						_ = e.store.UpsertAssetEdge(graph.AssetEdge{ID: uuid.NewString(), AuditID: sess.ID, SourceID: mainID, TargetID: implID, Relation: "upgrades_to"})
+						_ = e.store.UpsertAssetEdge(graph.AssetEdge{ID: uuid.NewString(), AuditID: sess.ID, SourceID: mainID, TargetID: implID, Relation: "delegates_to"})
 					}
 					obs = fmt.Sprintf("Address=%s ChainID=%d IsContract=%v BalanceWei=%s\nProxy=%v (Impl=%s Admin=%s Beacon=%s)\nSourceProvider=%s StagedDir=%s Files=%d\n%s",
 						cRep.Address, cRep.ChainID, cRep.IsContract, cRep.ETHBalanceWei, cRep.Proxy.IsProxy, cRep.Proxy.Implementation, cRep.Proxy.Admin, cRep.Proxy.Beacon, cRep.SourceProvider, cRep.StagedDir, len(cRep.StagedFiles), evm.FormatBytecodeSummary(cRep.Bytecode))
+					obs += "\nProxyType=" + cRep.Proxy.Type
 					recordFact("recon", fmt.Sprintf("OnChain %s (%d bytes, proxy=%v)", shortHex(cRep.Address), cRep.Bytecode.CodeSizeBytes, cRep.Proxy.IsProxy), obs, mainID)
 					if e.store != nil {
 						proxyType := ""
 						if cRep.Proxy.IsProxy {
-							proxyType = "eip1967"
+							proxyType = cRep.Proxy.Type
+							if proxyType == "" {
+								proxyType = "storage_proxy"
+							}
 						}
 						_ = e.store.UpsertProtocolRecord(graph.ProtocolRecord{
 							ProtocolName:   sess.Name,
@@ -1380,6 +1388,12 @@ func (e *Engine) toolListGitHubOrgRepos(ctx context.Context, org string) string 
 }
 
 func (e *Engine) toolSearchGitHub(ctx context.Context, query string) string {
+	for _, term := range strings.Fields(strings.ToLower(query)) {
+		if strings.HasSuffix(term, ".sol") || strings.HasPrefix(term, "filename:") || strings.HasPrefix(term, "path:") {
+			return "search_github busca repositórios, não arquivos. Use org:organizacao e nome do projeto; depois list_files/search_symbol no repositório confirmado."
+		}
+	}
+
 	doSearch := func(q string) (string, int) {
 		apiURL := "https://api.github.com/search/repositories?q=" + url.QueryEscape(q) + "&sort=stars&order=desc&per_page=8"
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
@@ -1391,9 +1405,12 @@ func (e *Engine) toolSearchGitHub(ctx context.Context, query string) string {
 		client := &http.Client{Timeout: 15 * time.Second}
 		resp, err := client.Do(req)
 		if err != nil {
-			return "Erro GitHub API: " + err.Error(), 0
+			return "Erro GitHub API: " + err.Error(), -1
 		}
 		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return fmt.Sprintf("Busca GitHub indisponível (HTTP %d); isso não significa repositório inexistente.", resp.StatusCode), -1
+		}
 		var parsed struct {
 			Items []struct {
 				FullName    string `json:"full_name"`
@@ -1404,7 +1421,7 @@ func (e *Engine) toolSearchGitHub(ctx context.Context, query string) string {
 			} `json:"items"`
 		}
 		if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
-			return "Erro decode GitHub: " + err.Error(), 0
+			return "Erro decode GitHub: " + err.Error(), -1
 		}
 		var sb strings.Builder
 		for _, it := range parsed.Items {
@@ -1414,13 +1431,13 @@ func (e *Engine) toolSearchGitHub(ctx context.Context, query string) string {
 	}
 
 	out, n := doSearch(query)
-	if n > 0 {
+	if n != 0 {
 		return out
 	}
 	// Smart fallback: drop "solidity" keyword if too restrictive
 	simpler := strings.TrimSpace(strings.ReplaceAll(strings.ToLower(query), "solidity", ""))
 	if simpler != "" && simpler != strings.ToLower(query) {
-		if out2, n2 := doSearch(simpler); n2 > 0 {
+		if out2, n2 := doSearch(simpler); n2 != 0 {
 			return out2
 		}
 	}

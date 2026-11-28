@@ -31,8 +31,8 @@ type RadarCandidate struct {
 	Chain               string   `json:"chain"`
 	ChainID             int64    `json:"chain_id"`
 	RPCURL              string   `json:"rpc_url"`
-	Source              string   `json:"source"`       // geckoterminal | dexscreener | defillama | onchain_logs
-	Category            string   `json:"category"`     // dex_pool | yield_vault | custom_defi
+	Source              string   `json:"source"`   // geckoterminal | dexscreener | defillama | onchain_logs
+	Category            string   `json:"category"` // dex_pool | yield_vault | custom_defi
 	Name                string   `json:"name"`
 	Symbol              string   `json:"symbol"`
 	ContractAddress     string   `json:"contract_address"`
@@ -813,6 +813,7 @@ func enrichCandidateOnChainRisk(ctx context.Context, cand *RadarCandidate, minLi
 		}
 	}
 
+	minimalImpl := MinimalProxyImplementation(code)
 	// Check EIP-1967 Proxy implementation slot
 	if implSlot, err := rpc.GetStorageAt(ctx, cand.ContractAddress, slotEIP1967Impl); err == nil {
 		if implAddr := extractSlotAddress(implSlot); implAddr != "" {
@@ -821,6 +822,14 @@ func enrichCandidateOnChainRisk(ctx context.Context, cand *RadarCandidate, minLi
 			if implCode, err := rpc.GetCode(ctx, implAddr); err == nil && len(implCode) > 2 {
 				code = implCode
 			}
+		}
+	}
+
+	if minimalImpl != "" {
+		cand.IsProxy = true
+		cand.Implementation = minimalImpl
+		if implCode, err := rpc.GetCode(ctx, minimalImpl); err == nil && len(implCode) > 2 {
+			code = implCode
 		}
 	}
 
@@ -842,7 +851,9 @@ func enrichCandidateOnChainRisk(ctx context.Context, cand *RadarCandidate, minLi
 		signals = append(signals, fmt.Sprintf("Reserva On-Chain Verificada ($%.0f USD em moeda forte)", cand.RealQuoteReserveUSD))
 	}
 
-	if cand.IsProxy {
+	if minimalImpl != "" {
+		signals = append(signals, fmt.Sprintf("Clone EIP-1167 com implementação fixa (Impl: %s)", shortAddr(minimalImpl)))
+	} else if cand.IsProxy {
 		score += 24
 		signals = append(signals, fmt.Sprintf("Proxy Upgradeável EIP-1967 (Impl: %s)", shortAddr(cand.Implementation)))
 	}
