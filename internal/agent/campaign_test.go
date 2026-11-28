@@ -16,6 +16,12 @@ import (
 )
 
 func TestCampaignSquadPreservesAllQuestsAndHandsOff(t *testing.T) {
+	for _, fast := range []bool{false, true} {
+		t.Run(fmt.Sprintf("fast_workers=%t", fast), func(t *testing.T) { testCampaignRouting(t, fast) })
+	}
+}
+
+func testCampaignRouting(t *testing.T, fastWorkers bool) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Model    string `json:"model"`
@@ -28,9 +34,9 @@ func TestCampaignSquadPreservesAllQuestsAndHandsOff(t *testing.T) {
 		for _, m := range req.Messages {
 			prompt += m.Content
 		}
-		if strings.Contains(prompt, "Papel cooperativo: explorer") {
+		if fastWorkers || strings.Contains(prompt, "Papel cooperativo: explorer") {
 			if req.Model != "fast-fixture" || r.Header.Get("Authorization") != "Bearer fast-key" {
-				t.Error("explorer routing failed")
+				t.Error("routine worker routing failed")
 			}
 		} else if req.Model != "mock" || r.Header.Get("Authorization") != "Bearer primary-key" {
 			t.Error("deep role routing failed")
@@ -50,7 +56,7 @@ func TestCampaignSquadPreservesAllQuestsAndHandsOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	e := NewEngine(config.Config{LLMProvider: "openai", LLMBaseURL: server.URL, LLMAPIKey: "primary-key", FastLLMModel: "fast-fixture", FastLLMAPIKey: "fast-key"}, s)
+	e := NewEngine(config.Config{LLMProvider: "openai", LLMBaseURL: server.URL, LLMAPIKey: "primary-key", FastLLMModel: "fast-fixture", FastLLMAPIKey: "fast-key", FastWorkers: fastWorkers}, s)
 	target, _ := filepath.Abs("../../examples/vulnerable-vault")
 	sess := graph.AuditSession{ID: "squad", Name: "fixture", TargetPath: target, Status: graph.AuditRunning, LLMProvider: "openai", LLMModel: "mock", MaxTurns: 100, MaxTokenBudget: 1000000}
 	if err = s.CreateAudit(sess); err != nil {

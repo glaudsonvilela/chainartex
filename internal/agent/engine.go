@@ -326,7 +326,7 @@ func (e *Engine) clientForSession(sess graph.AuditSession) *llm.Client {
 }
 
 // fastClientForSession returns the hybrid fast client (faster model and/or low reasoning effort)
-// for parallel Workers & Creative Mutator, preserving the heavy model for Planner, PoC-Prover, and Judge.
+// for routine work, preserving the primary model for PoC-Prover and Judge.
 func (e *Engine) fastClientForSession(sess graph.AuditSession) *llm.Client {
 	base := e.clientForSession(sess)
 	if base == nil || !base.Enabled() {
@@ -356,9 +356,9 @@ func (e *Engine) clientForPlanning(sess graph.AuditSession, primary *llm.Client)
 	return primary
 }
 
-// Only exploration uses the fast model. Analysis, experiments and review retain the primary model.
+// Routine investigation can use the fast model; proof and review retain the primary client.
 func (e *Engine) clientForQuest(sess graph.AuditSession, role string) *llm.Client {
-	if role == "explorer" {
+	if role == "explorer" || (e.cfg.FastWorkers && (role == "modeler" || role == "experimenter")) {
 		return e.fastClientForSession(sess)
 	}
 	return e.clientForSession(sess)
