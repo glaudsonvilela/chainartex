@@ -184,6 +184,33 @@ func (s *Store) migrate() error {
 	);
 	CREATE INDEX IF NOT EXISTS idx_evidence_audit ON evidence_records(audit_id);
 	CREATE INDEX IF NOT EXISTS idx_evidence_contract ON evidence_records(audit_id, contract_name);
+
+	CREATE TABLE IF NOT EXISTS bytecode_fingerprints (
+		fingerprint TEXT PRIMARY KEY,
+		code_size INTEGER NOT NULL DEFAULT 0,
+		template_family TEXT NOT NULL DEFAULT '',
+		verdict TEXT NOT NULL DEFAULT 'custom_defi',
+		sample_address TEXT NOT NULL DEFAULT '',
+		chain TEXT NOT NULL DEFAULT '',
+		times_seen INTEGER NOT NULL DEFAULT 1,
+		notes TEXT NOT NULL DEFAULT '',
+		updated_at TEXT NOT NULL
+	);
+
+	CREATE TABLE IF NOT EXISTS adversarial_lessons (
+		id TEXT PRIMARY KEY,
+		audit_id TEXT NOT NULL DEFAULT '',
+		pattern_key TEXT NOT NULL,
+		lesson_type TEXT NOT NULL,
+		strategy_tried TEXT NOT NULL,
+		outcome TEXT NOT NULL,
+		next_creative_mutation TEXT NOT NULL DEFAULT '',
+		times_applied INTEGER NOT NULL DEFAULT 1,
+		created_at TEXT NOT NULL,
+		UNIQUE(pattern_key, strategy_tried)
+	);
+	CREATE INDEX IF NOT EXISTS idx_lessons_pattern ON adversarial_lessons(pattern_key);
+	CREATE INDEX IF NOT EXISTS idx_lessons_type ON adversarial_lessons(lesson_type);
 	`
 	_, err := s.db.Exec(schema)
 	if err != nil {

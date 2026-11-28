@@ -3,8 +3,10 @@ package evm
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"fmt"
 	"io/fs"
+	"math/bits"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -67,9 +69,26 @@ func buildSanitizedSandboxEnv(mode string, tmpRoot string) []string {
 	return env
 }
 
-// RunAdversarialSandbox stages an isolated temp copy of ANY Solidity repo (Foundry OR Hardhat/contracts),
-// auto-generates foundry.toml + remappings.txt (including vendored dependencies), and runs unit, stateful fuzz, or local fork tests
-// inside an OS-isolated boundary (`unshare --user --net` + `prlimit` + sanitized env + process group kill).
+// findSystemForgeStdDir locates a pre-installed forge-std library on the host/VM so on-chain fork tests
+// that import "forge-std/Test.sol" or "forge-std/console.sol" always compile on the first try.
+func findSystemForgeStdDir() string {
+	candidates := []string{
+		"/opt/chainartex/tools/lib/forge-std",
+		"/opt/chainartex/workspaces/coffer-protocol/lib/forge-std",
+		"/opt/chainartex/workspaces/metric-immunefi-bounty/pool-contracts/lib/forge-std",
+		"/mnt/sherlock-ssd/chainartex/tools/lib/forge-std",
+	}
+	for _, c := range candidates {
+		if _, err := os.Stat(filepath.Join(c, "src", "Test.sol")); err == nil {
+			return c
+		}
+	}
+	return ""
+}
+
+// RunAdversarialSandbox stages an isolated temp copy of ANY Solidity repo (Foundry, Hardhat/contracts, or On-Chain workspace),
+// auto-generates foundry.toml + remappings.txt (including global forge-std fallback and EIP-55 checksummed addresses),
+// and runs unit, stateful fuzz, or local fork tests inside an OS-isolated boundary.
 func RunAdversarialSandbox(ctx context.Context, opts SandboxExecOptions) SandboxExecResult {
 	res := SandboxExecResult{Mode: opts.Mode}
 	if res.Mode == "" {
@@ -96,9 +115,21 @@ func RunAdversarialSandbox(ctx context.Context, opts SandboxExecOptions) Sandbox
 	}
 	defer os.RemoveAll(sandboxDir)
 
-	if err := stageRepoPreserveDependencies(opts.RepoDir, sandboxDir); err != nil {
-		res.Output = "failed to stage repository: " + err.Error()
-		return res
+	if opts.RepoDir != "" {
+		if err := stageRepoPreserveDependencies(opts.RepoDir, sandboxDir); err != nil {
+			res.Output = "failed to stage repository: " + err.Error()
+			return res
+		}
+	}
+
+	// Ensure lib/forge-std is always available in sandboxDir even for fresh on-chain workspaces!
+	forgeStdTarget := filepath.Join(sandboxDir, "lib", "forge-std")
+	if _, err := os.Stat(filepath.Join(forgeStdTarget, "src", "Test.sol")); err != nil {
+		if sysForgeStd := findSystemForgeStdDir(); sysForgeStd != "" {
+			_ = os.MkdirAll(filepath.Join(sandboxDir, "lib"), 0755)
+			_ = os.Remove(forgeStdTarget)
+			_ = os.Symlink(sysForgeStd, forgeStdTarget)
+		}
 	}
 
 	// Auto-detect source root: Hardhat (`contracts/`) vs Foundry (`src/`)
@@ -107,10 +138,12 @@ func RunAdversarialSandbox(ctx context.Context, opts SandboxExecOptions) Sandbox
 		if _, err2 := os.Stat(filepath.Join(sandboxDir, "src")); err2 != nil {
 			srcDir = "contracts"
 		}
+	} else {
+		_ = os.MkdirAll(filepath.Join(sandboxDir, "src"), 0755)
 	}
 	res.SrcDir = srcDir
 
-	// Preserve existing repo remappings.txt and only append missing auto-detected remappings!
+	// Preserve existing repo remappings.txt and append missing auto-detected remappings
 	remapPath := filepath.Join(sandboxDir, "remappings.txt")
 	var mergedRemaps []string
 	seenPrefix := map[string]bool{}
@@ -159,8 +192,10 @@ depth = 15
 	}
 
 	testBaseDir := "test_chainartex"
-	if _, err := os.Stat(filepath.Join(opts.RepoDir, "foundry.toml")); err == nil {
-		testBaseDir = filepath.Join("test", "chainartex")
+	if opts.RepoDir != "" {
+		if _, err := os.Stat(filepath.Join(opts.RepoDir, "foundry.toml")); err == nil {
+			testBaseDir = filepath.Join("test", "chainartex")
+		}
 	}
 
 	relTest := filepath.Join(testBaseDir, opts.TestName+".t.sol")
@@ -191,7 +226,7 @@ depth = 15
 		}
 	}
 
-	// Only compile the specific test + its imports (speeds up 200-contract repos like Vesper by 20x!)
+	// Only compile the specific test + its imports
 	forgeArgs = append(forgeArgs, "--no-match-contract", "__NeverMatch__")
 
 	env := buildSanitizedSandboxEnv(res.Mode, tmpRoot)
@@ -203,13 +238,12 @@ depth = 15
 
 	start := time.Now()
 	outStr, err := executeIsolatedCommand(runCtx, sandboxDir, env, bin, fullArgs)
-	// Fallback if unshare fails due to kernel/container policy on a host
 	if err != nil && strings.HasPrefix(isoMode, "unshare") && (strings.Contains(outStr, "unshare:") || strings.Contains(outStr, "Operation not permitted")) {
 		res.IsolationMode = "sanitized-env+pgid"
 		outStr, err = executeIsolatedCommand(runCtx, sandboxDir, env, forgeBin, forgeArgs)
 	}
 	res.DurationMs = time.Since(start).Milliseconds()
-	res.Compiled = !strings.Contains(outStr, "Compiler run failed") && !strings.Contains(outStr, "Error (") && !strings.Contains(outStr, "No files changed, compilation skipped") || strings.Contains(outStr, "[PASS]") || strings.Contains(outStr, "[FAIL")
+	res.Compiled = (!strings.Contains(outStr, "Compiler run failed") && !strings.Contains(outStr, "Error (") && !strings.Contains(outStr, "No files changed, compilation skipped")) || strings.Contains(outStr, "[PASS]") || strings.Contains(outStr, "[FAIL")
 	res.Passed = err == nil && strings.Contains(outStr, "[PASS]")
 	res.Output = truncate(outStr, 6000)
 	return res
@@ -298,7 +332,7 @@ func stageRepoPreserveDependencies(src, dst string) error {
 			}
 			return os.MkdirAll(filepath.Join(dst, rel), 0755)
 		}
-		// Copy .sol, foundry.toml, remappings.txt, package.json
+		// Copy .sol, foundry.toml, remappings.txt
 		ext := strings.ToLower(filepath.Ext(d.Name()))
 		if ext != ".sol" && d.Name() != "foundry.toml" && d.Name() != "remappings.txt" {
 			return nil
@@ -311,8 +345,9 @@ func stageRepoPreserveDependencies(src, dst string) error {
 	})
 }
 
-// normalizeSolidityAddresses lowercases any mixed-case 40-hex-char Ethereum address literals in generated Solidity test code
-// so Solc 0.8+ never fails with "Error (9429): This looks like an address but has an invalid checksum".
+// normalizeSolidityAddresses converts any 40-hex-char Ethereum address literal (0x...) in generated Solidity test code
+// into its exact EIP-55 mixed-case checksum address using Keccak-256, so Solc 0.8+ NEVER fails with
+// "Error (9429): This looks like an address but has an invalid checksum".
 func normalizeSolidityAddresses(code string) string {
 	var out strings.Builder
 	out.Grow(len(code))
@@ -322,8 +357,7 @@ func normalizeSolidityAddresses(code string) string {
 			prevOK := i == 0 || !isHexOrIdentChar(code[i-1])
 			nextOK := i+42 == len(code) || !isHexOrIdentChar(code[i+42])
 			if prevOK && nextOK && isAllHex40(code[i+2:i+42]) {
-				out.WriteString("0x")
-				out.WriteString(strings.ToLower(code[i+2 : i+42]))
+				out.WriteString(ToEIP55Checksum(code[i+2 : i+42]))
 				i += 42
 				continue
 			}
@@ -332,6 +366,120 @@ func normalizeSolidityAddresses(code string) string {
 		i++
 	}
 	return out.String()
+}
+
+// ToEIP55Checksum returns "0x" + the EIP-55 checksummed 40-char hex address.
+func ToEIP55Checksum(hex40 string) string {
+	low := strings.ToLower(strings.TrimPrefix(strings.TrimPrefix(hex40, "0x"), "0X"))
+	if len(low) != 40 {
+		return "0x" + low
+	}
+	hashHex := hex.EncodeToString(keccak256([]byte(low)))
+	var b strings.Builder
+	b.Grow(42)
+	b.WriteString("0x")
+	for i := 0; i < 40; i++ {
+		ch := low[i]
+		if ch >= 'a' && ch <= 'f' && hashHex[i] >= '8' {
+			b.WriteByte(ch - 'a' + 'A')
+		} else {
+			b.WriteByte(ch)
+		}
+	}
+	return b.String()
+}
+
+// Compact pure-Go Keccak-256 (original Keccak padding 0x01 used by Ethereum EIP-55 and function selectors).
+var keccakRoundConstants = [24]uint64{
+	0x0000000000000001, 0x0000000000008082, 0x800000000000808a, 0x8000000080008000,
+	0x000000000000808b, 0x0000000080000001, 0x8000000080008081, 0x8000000000008009,
+	0x000000000000008a, 0x0000000000000088, 0x0000000080008009, 0x000000008000000a,
+	0x000000008000808b, 0x800000000000008b, 0x8000000000008089, 0x8000000000008003,
+	0x8000000000008002, 0x8000000000000080, 0x000000000000800a, 0x800000008000000a,
+	0x8000000080008081, 0x8000000000008080, 0x0000000080000001, 0x8000000080008008,
+}
+
+var keccakRotOffsets = [24]int{
+	1, 3, 6, 10, 15, 21, 28, 36, 45, 55, 2, 14, 27, 41, 56, 8, 25, 43, 62, 18, 39, 61, 20, 44,
+}
+
+var keccakPiln = [24]int{
+	10, 7, 11, 17, 18, 3, 5, 16, 8, 21, 24, 4, 15, 23, 19, 13, 12, 2, 20, 14, 22, 9, 6, 1,
+}
+
+func keccak256(data []byte) []byte {
+	const rate = 136 // 1088 bits for Keccak-256
+	var st [25]uint64
+
+	for len(data) >= rate {
+		for i := 0; i < rate/8; i++ {
+			b := data[i*8 : (i+1)*8]
+			st[i] ^= uint64(b[0]) | uint64(b[1])<<8 | uint64(b[2])<<16 | uint64(b[3])<<24 |
+				uint64(b[4])<<32 | uint64(b[5])<<40 | uint64(b[6])<<48 | uint64(b[7])<<56
+		}
+		keccakF1600(&st)
+		data = data[rate:]
+	}
+
+	var block [rate]byte
+	copy(block[:], data)
+	block[len(data)] = 0x01
+	block[rate-1] |= 0x80
+	for i := 0; i < rate/8; i++ {
+		b := block[i*8 : (i+1)*8]
+		st[i] ^= uint64(b[0]) | uint64(b[1])<<8 | uint64(b[2])<<16 | uint64(b[3])<<24 |
+			uint64(b[4])<<32 | uint64(b[5])<<40 | uint64(b[6])<<48 | uint64(b[7])<<56
+	}
+	keccakF1600(&st)
+
+	out := make([]byte, 32)
+	for i := 0; i < 4; i++ {
+		v := st[i]
+		out[i*8+0] = byte(v)
+		out[i*8+1] = byte(v >> 8)
+		out[i*8+2] = byte(v >> 16)
+		out[i*8+3] = byte(v >> 24)
+		out[i*8+4] = byte(v >> 32)
+		out[i*8+5] = byte(v >> 40)
+		out[i*8+6] = byte(v >> 48)
+		out[i*8+7] = byte(v >> 56)
+	}
+	return out
+}
+
+func keccakF1600(a *[25]uint64) {
+	var bc [5]uint64
+	for round := 0; round < 24; round++ {
+		// Theta
+		for i := 0; i < 5; i++ {
+			bc[i] = a[i] ^ a[i+5] ^ a[i+10] ^ a[i+15] ^ a[i+20]
+		}
+		for i := 0; i < 5; i++ {
+			t := bc[(i+4)%5] ^ bits.RotateLeft64(bc[(i+1)%5], 1)
+			for j := 0; j < 25; j += 5 {
+				a[j+i] ^= t
+			}
+		}
+		// Rho & Pi
+		t := a[1]
+		for i := 0; i < 24; i++ {
+			j := keccakPiln[i]
+			bc[0] = a[j]
+			a[j] = bits.RotateLeft64(t, keccakRotOffsets[i])
+			t = bc[0]
+		}
+		// Chi
+		for j := 0; j < 25; j += 5 {
+			for i := 0; i < 5; i++ {
+				bc[i] = a[j+i]
+			}
+			for i := 0; i < 5; i++ {
+				a[j+i] ^= (^bc[(i+1)%5]) & bc[(i+2)%5]
+			}
+		}
+		// Iota
+		a[0] ^= keccakRoundConstants[round]
+	}
 }
 
 func isAllHex40(s string) bool {

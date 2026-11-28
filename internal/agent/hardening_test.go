@@ -508,3 +508,80 @@ contract MidDealTest {
 		t.Fatalf("expected Judge to deterministically refute methodologically flawed PoC, got %+v", verdict)
 	}
 }
+
+func TestEIP55ChecksumFakeLiquidityCBORStripAndLearningLedger(t *testing.T) {
+	// 1. EIP-55 Checksum conversion must match Solc 0.8.24 exact checksum requirements (eliminating Error 9429)
+	gotPM := evm.ToEIP55Checksum("0x498581ff718922c3f8e6a244956af099b2652b2b")
+	wantPM := "0x498581fF718922c3f8e6A244956aF099B2652b2b"
+	if gotPM != wantPM {
+		t.Fatalf("EIP-55 checksum mismatch: got %s, want %s", gotPM, wantPM)
+	}
+	gotUSOE := evm.ToEIP55Checksum("0x0975c184dcb8a1aa5b39fd882f8d6ce7e167b1c1")
+	wantUSOE := "0x0975c184DcB8A1Aa5b39fD882f8d6Ce7e167B1C1"
+	if gotUSOE != wantUSOE {
+		t.Fatalf("EIP-55 checksum mismatch for USOE: got %s, want %s", gotUSOE, wantUSOE)
+	}
+
+	// 2. Fake Liquidity & Unicode Spoofing Detection (e.g., U\u200aS\u200aO\u200aE single-sided Uniswap V4 pool)
+	if !evm.HasSpoofedUnicodeOrFakeTicker("U\u200aS\u200aO\u200aE / WETH", "U\u200aS\u200aO\u200aE") {
+		t.Fatal("expected Unicode hair-space spoofing to be detected")
+	}
+	if isFake, _ := evm.IsFakeOrManipulatedPoolLiquidity(
+		"uniswap-v4-base",
+		"0x7fce003d9c0921ace5444441e6dbe84efb59175511b810b157eabfe090b023df",
+		"USOE / WETH",
+		"USOE",
+		37_934_821,
+		29_457,
+		253_156_315,
+		20,
+	); !isFake {
+		t.Fatal("expected synthetic $37M Uniswap V4 single-sided tick liquidity to be rejected as fake")
+	}
+
+	// 3. CBOR Metadata stripping prevents 0xff inside IPFS hash from triggering false SELFDESTRUCT
+	execBytes := []byte{0x60, 0x80, 0x60, 0x40, 0x52, 0x00}
+	cborPayload := []byte{0xa2, 0x64, 'i', 'p', 'f', 's', 0xff, 0xf4, 0x01, 0x02}
+	withCBOR := append(append([]byte{}, execBytes...), cborPayload...)
+	withCBOR = append(withCBOR, 0x00, byte(len(cborPayload)))
+	stripped := evm.StripSolidityCBORMetadata(withCBOR)
+	if len(stripped) != len(execBytes) {
+		t.Fatalf("expected CBOR metadata to be stripped cleanly: got len %d, want %d", len(stripped), len(execBytes))
+	}
+
+	// 4. Launchpad clone fingerprint detection
+	fp, family, isClone := evm.ComputeStructuralBytecodeFingerprint(10143, []string{"0x91ddadf4", "0x4bf5d7e9", "0x42966c68"}, map[string]int{})
+	if !isClone || family == "" || fp == "" {
+		t.Fatalf("expected Doppler/Clanker ERC20Votes template to be flagged as launchpad clone, got fp=%s family=%s isClone=%v", fp, family, isClone)
+	}
+
+	// 5. Cross-Mission Learning Ledger persistence & retrieval
+	store, err := storage.Open(filepath.Join(t.TempDir(), "learning.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	sess := graph.AuditSession{
+		ID:         "learn-1",
+		Name:       "Vault Hook Audit",
+		TargetPath: "addr:0x1234567890123456789012345678901234567890@base",
+		Objective:  "Auditar Uniswap V4 Hook customizado",
+		Status:     graph.AuditCompleted,
+	}
+	_ = store.CreateAudit(sess)
+	_ = store.UpsertExplorationNode(graph.ExplorationNode{
+		ID:          "d-learn",
+		AuditID:     sess.ID,
+		Kind:        "discarded",
+		Title:       "Direct onlyOwner exitLiquidity call",
+		Description: "Protected by onlyOwner modifier on line 88",
+		Status:      "discarded",
+	})
+	ExtractAndStoreMissionLessons(store, sess, t.TempDir())
+
+	ctxStr := BuildCrossMissionLearningContext(store, "uniswap_v4_hook")
+	if !strings.Contains(ctxStr, "MEMÓRIA EVOLUTIVA CROSS-MISSION") || !strings.Contains(ctxStr, "NOVO CAMINHO CRIATIVO") {
+		t.Fatalf("expected Cross-Mission Learning Context to include evolutionary lessons, got:\n%s", ctxStr)
+	}
+}

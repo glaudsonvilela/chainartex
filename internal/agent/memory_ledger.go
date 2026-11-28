@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"chainartex/internal/evm"
 	"chainartex/internal/graph"
 	"chainartex/internal/storage"
 
@@ -149,14 +150,8 @@ func captureTerminalForgeRun(
 			break
 		}
 		if b, rErr := os.ReadFile(path); rErr == nil {
-			if matchFilter != "" && len(matchedFiles) > 0 && len(b) > 0 {
-				// Validate methodology on the primary matched test file
-				codeSummary.WriteString("\n// FILE: " + filepath.Base(path) + "\n")
-				codeSummary.Write(b)
-			} else {
-				codeSummary.WriteString("\n// FILE: " + filepath.Base(path) + "\n")
-				codeSummary.Write(b)
-			}
+			codeSummary.WriteString("\n// FILE: " + filepath.Base(path) + "\n")
+			codeSummary.Write(b)
 		}
 	}
 
@@ -198,8 +193,8 @@ func captureTerminalForgeRun(
 }
 
 // buildPersistedMemoryLedger constructs a compact anti-loop memory digest from SQLite
-// (discarded hypotheses, structured evidence, unfinished worker intents, and read file digests)
-// so the Planner retains critical state even across 400+ turns and context compactions.
+// (discarded hypotheses, structured evidence, unfinished worker intents, read file digests, AND Cross-Mission Learned Lessons)
+// so the Planner retains critical state and evolves across missions.
 func buildPersistedMemoryLedger(store *storage.Store, guard *ExecutionGuard, auditID string) string {
 	if store == nil {
 		return ""
@@ -221,17 +216,18 @@ func buildPersistedMemoryLedger(store *storage.Store, guard *ExecutionGuard, aud
 	}
 
 	evRecords, _ := store.QueryEvidenceRecords(auditID, "", "", "", 0, 6)
+	crossLessons := BuildCrossMissionLearningContext(store, snap.Session.Name+" "+snap.Session.TargetPath)
 
 	var sb strings.Builder
-	if len(discarded) == 0 && len(unfinished) == 0 && len(evRecords) == 0 {
+	if len(discarded) == 0 && len(unfinished) == 0 && len(evRecords) == 0 && crossLessons == "" {
 		return ""
 	}
-	sb.WriteString("\n\n[LEDGER DE MEMÓRIA PERSISTIDA NO SQLITE — NÃO REPITA HIPÓTESES JÁ REFUTADAS]:\n")
+	sb.WriteString("\n\n[LEDGER DE MEMÓRIA PERSISTIDA & APRENDIZADO EVOLUTIVO — NÃO REPITA CAMINHOS JÁ REFUTADOS]:\n")
 	if len(discarded) > 0 {
 		if len(discarded) > 6 {
 			discarded = discarded[len(discarded)-6:]
 		}
-		sb.WriteString("Hipóteses já descartadas:\n" + strings.Join(discarded, "\n") + "\n")
+		sb.WriteString("Hipóteses já descartadas nesta sessão:\n" + strings.Join(discarded, "\n") + "\n")
 	}
 	if len(evRecords) > 0 {
 		sb.WriteString("Evidências estruturadas registradas:\n")
@@ -242,10 +238,176 @@ func buildPersistedMemoryLedger(store *storage.Store, guard *ExecutionGuard, aud
 	if len(unfinished) > 0 {
 		sb.WriteString("Intents de Workers pendentes de redistribuição:\n" + strings.Join(unfinished, "\n") + "\n")
 	}
+	if crossLessons != "" {
+		sb.WriteString(crossLessons)
+	}
 	if guard != nil {
 		if digest := guard.FormatSharedDigest(6); digest != "" {
 			sb.WriteString(digest)
 		}
 	}
 	return sb.String()
+}
+
+// SeedDefaultAdversarialLessons pre-populates the Cross-Mission Learning Ledger with foundational
+// lessons learned from real Debian VM runs (e.g., Doppler/Clanker launchpad templates, Uniswap V4 hooks,
+// EIP-55 checksum / forge-std rules, and non-linear path exploration strategies).
+func SeedDefaultAdversarialLessons(store *storage.Store) {
+	if store == nil {
+		return
+	}
+	defaults := []graph.AdversarialLesson{
+		{
+			PatternKey:           "doppler_clanker_launchpad",
+			LessonType:           "failed_basic_path",
+			StrategyTried:        "Tentar chamar exitLiquidity, migrate, mintInflation ou modifyLiquidity diretamente como atacante externo em DERC20 / Airlock / DopplerHookInitializer padrão",
+			Outcome:              "Sempre reverte com OnlyOwner / CannotMigrate / PoolLocked porque os templates Doppler/Clanker bloqueiam chamadas externas diretas.",
+			NextCreativeMutation: "NÃO gaste mais de 3 turnos em DERC20 padrão! Se houver um Hook ou Migrator customizado anexado, teste sequências multi-passo (swap -> donate -> callback -> rounding drift em 1 wei) ou encerre rapidamente se for clone puro.",
+		},
+		{
+			PatternKey:           "global_evm",
+			LessonType:           "creative_pivot",
+			StrategyTried:        "Fazer apenas leitura linear (read_code/run_terminal) procurando falta de onlyOwner ou initialize público",
+			Outcome:              "Contratos modernos quase nunca deixam onlyOwner aberto em funções óbvias; novos bugs nascem da interação não-linear entre estados!",
+			NextCreativeMutation: "Aplique Exploração Multi-Caminho na EVM (test_on_anvil_fork / run_stateful_fuzzer): 1) Path-Dependence (deposit 1 wei -> donate/skim -> deposit -> redeem), 2) Callback/Hook Reentrancy durante transição de estado, 3) Auto-transferência (transfer(self)) ou liquidação parcial com dust, 4) Desvio entre saldo real ERC20 e contabilidade interna.",
+		},
+		{
+			PatternKey:           "uniswap_v4_hook",
+			LessonType:           "creative_pivot",
+			StrategyTried:        "Checar apenas permissões estáticas do PoolManager",
+			Outcome:              "Bugs reais em Hooks V4 ocorrem nos deltas de beforeSwap/afterSwap, transient storage (tstore/tload) não limpo entre múltiplos swaps no mesmo unlockCallback e manipulação de taxas dinâmicas.",
+			NextCreativeMutation: "No Anvil Fork, execute um unlockCallback customizado encadeando 2+ swaps seguidos + donate() no mesmo bloco e meça se o delta de créditos ou o acumulador de fees do Hook dessincroniza!",
+		},
+		{
+			PatternKey:           "erc4626_vault_staking",
+			LessonType:           "creative_pivot",
+			StrategyTried:        "Testar apenas deposit() e withdraw() isolados com valores redondos (1e18)",
+			Outcome:              "Valores redondos escondem erros de truncamento de divisão inteira, inflação de share price e front-running de notifyRewardAmount.",
+			NextCreativeMutation: "Teste no Foundry com valores extremos (0, 1 wei, totalAssets()-1) e sequências: Atacante deposita 1 wei -> doa direto ao vault/strategy -> Vítima deposita -> Atacante resgata no mesmo bloco medindo delta de saldo líquido!",
+		},
+	}
+	for _, l := range defaults {
+		_ = store.UpsertAdversarialLesson(l)
+	}
+}
+
+// BuildCrossMissionLearningContext queries the persistent SQLite Learning Ledger for lessons matching
+// the current target/architecture and formats an actionable evolutionary briefing for the Planner and Creative Mutator.
+func BuildCrossMissionLearningContext(store *storage.Store, targetHint string) string {
+	if store == nil {
+		return ""
+	}
+	SeedDefaultAdversarialLessons(store)
+
+	lessons, err := store.QueryAdversarialLessons(targetHint, 6)
+	if err != nil || len(lessons) == 0 {
+		lessons, _ = store.QueryAdversarialLessons("global_evm", 4)
+	}
+	if len(lessons) == 0 {
+		return ""
+	}
+
+	var sb strings.Builder
+	sb.WriteString("MEMÓRIA EVOLUTIVA CROSS-MISSION (Aprendizado acumulado de missões anteriores — EVITE repetir erros e PRIORIZE os novos caminhos criativos abaixo):\n")
+	for i, l := range lessons {
+		sb.WriteString(fmt.Sprintf("%d. [%s | %s] Caminho Básico Já Testado: %s\n   -> Resultado Observado: %s\n   -> NOVO CAMINHO CRIATIVO A TENTAR: %s\n",
+			i+1, strings.ToUpper(l.LessonType), l.PatternKey, truncateText(l.StrategyTried, 140), truncateText(l.Outcome, 140), truncateText(l.NextCreativeMutation, 180)))
+	}
+	return sb.String()
+}
+
+// ExtractAndStoreMissionLessons analyzes an audit session's exploration graph (discarded hypotheses,
+// Foundry invariant runs, state anomalies, and confirmed findings) and persists new evolutionary lessons
+// and bytecode fingerprints into SQLite so every future mission is smarter and more creative.
+func ExtractAndStoreMissionLessons(store *storage.Store, sess graph.AuditSession, workDir string) {
+	if store == nil {
+		return
+	}
+	snap, err := store.GetAuditSnapshot(sess.ID)
+	if err != nil {
+		return
+	}
+
+	patternKey := "global_evm"
+	nameLow := strings.ToLower(sess.Name + " " + sess.Objective)
+	switch {
+	case strings.Contains(nameLow, "doppler") || strings.Contains(nameLow, "derc20") || strings.Contains(nameLow, "airlock") || strings.Contains(nameLow, "usoe") || strings.Contains(nameLow, "lunc"):
+		patternKey = "doppler_clanker_launchpad"
+	case strings.Contains(nameLow, "uniswap-v4") || strings.Contains(nameLow, "hook") || strings.Contains(nameLow, "poolmanager"):
+		patternKey = "uniswap_v4_hook"
+	case strings.Contains(nameLow, "vault") || strings.Contains(nameLow, "4626") || strings.Contains(nameLow, "staking"):
+		patternKey = "erc4626_vault_staking"
+	case strings.TrimSpace(sess.TargetPath) != "":
+		patternKey = truncateText(strings.ToLower(filepath.Base(sess.TargetPath)), 36)
+	}
+
+	for _, n := range snap.ExplorationNodes {
+		switch n.Kind {
+		case "discarded":
+			if strings.TrimSpace(n.Title) == "" || strings.TrimSpace(n.Description) == "" {
+				continue
+			}
+			_ = store.UpsertAdversarialLesson(graph.AdversarialLesson{
+				AuditID:              sess.ID,
+				PatternKey:           patternKey,
+				LessonType:           "failed_basic_path",
+				StrategyTried:        truncateText(n.Title, 140),
+				Outcome:              truncateText(n.Description, 200),
+				NextCreativeMutation: "Pivotar desta superfície protegida para composição multi-transação (callbacks, arredondamento 1-wei, doação direta ou invariantes de estado cross-contract).",
+			})
+		case "finding":
+			if n.Status == "confirmed" && fmt.Sprintf("%v", n.Evidence["proof_status"]) == "VERIFIED-POC" {
+				_ = store.UpsertAdversarialLesson(graph.AdversarialLesson{
+					AuditID:              sess.ID,
+					PatternKey:           patternKey,
+					LessonType:           "verified_exploit",
+					StrategyTried:        truncateText(n.Title, 140),
+					Outcome:              truncateText(n.Description, 200),
+					NextCreativeMutation: fmt.Sprintf("Replicar este vetor (%s em %v) em contratos irmãos com contabilidade semelhante.", n.Category, n.Evidence["function"]),
+				})
+			}
+		case "invariant_run":
+			outStr := fmt.Sprintf("%v", n.Evidence["output"])
+			if strings.Contains(outStr, "[FAIL") {
+				_ = store.UpsertAdversarialLesson(graph.AdversarialLesson{
+					AuditID:              sess.ID,
+					PatternKey:           patternKey,
+					LessonType:           "state_anomaly",
+					StrategyTried:        truncateText(n.Title, 140),
+					Outcome:              "Contraexemplo ou quebra de propriedade observada na EVM: " + truncateText(outStr, 180),
+					NextCreativeMutation: "Isolar o contraexemplo do fuzzer/fork e amplificar o delta de estado com flash-loan ou múltiplos ciclos.",
+				})
+			}
+		}
+	}
+}
+
+// LoadAuditSolidityOrDecompiledFiles loads all .sol files from workDir, including verified on-chain sources
+// (onchain-*/src/*.sol) and Heimdall decompiled contracts (heimdall_*/decompiled.sol), so CreativeMutator
+// and AutoInvariantHunter work seamlessly on live On-Chain targets as well as local Git repos!
+func LoadAuditSolidityOrDecompiledFiles(workDir string) []evm.SourceFile {
+	files, _ := evm.LoadSolidityFiles(workDir)
+	if len(files) > 0 {
+		return files
+	}
+	var out []evm.SourceFile
+	_ = filepath.WalkDir(workDir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if strings.HasSuffix(d.Name(), ".sol") {
+			if b, rErr := os.ReadFile(path); rErr == nil && len(b) > 0 {
+				rel, _ := filepath.Rel(workDir, path)
+				content := string(b)
+				out = append(out, evm.SourceFile{
+					Path:    path,
+					RelPath: rel,
+					Content: content,
+					Lines:   strings.Split(content, "\n"),
+				})
+			}
+		}
+		return nil
+	})
+	return out
 }

@@ -183,6 +183,9 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 	if huntMode {
 		initUser = strings.Replace(initUser, "ORÇAMENTO: 0 turnos | 0 tokens", "EXECUÇÃO CONTÍNUA: sem limite acumulado de turnos ou tokens; continue até atender ao pedido ou identificar um impedimento externo real", 1)
 	}
+	if crossLessons := BuildCrossMissionLearningContext(e.store, sess.Name+" "+sess.TargetPath); crossLessons != "" {
+		initUser += "\n\n" + crossLessons
+	}
 
 	client = client.WithConversation()
 	history, err := e.prepareAutonomousHistory(sess, guard, workDir, initUser)
@@ -195,6 +198,7 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 
 	confirmedCount := 0
 	discardedCount := 0
+	passiveTurns := 0
 	finalSummary := ""
 	completionStatus := graph.AuditPaused
 
@@ -266,6 +270,7 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 
 		var turnObservations []string
 		cacheHitInTurn := false
+		activeExperimentInTurn := false
 
 		for stepIdx, step := range steps {
 			if strings.TrimSpace(step.Thought) != "" {
@@ -1104,10 +1109,35 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 			if e.store != nil && activeCheckpointID != "" {
 				_ = e.store.CompleteCheckpoint(activeCheckpointID, "completed", truncateText(obs, 600))
 			}
+			switch action {
+			case "run_creative_mutator", "run_auto_invariant_campaign", "run_stateful_fuzzer", "test_on_anvil_fork", "test_hypothesis_foundry", "spawn_worker_squad", "confirm_finding", "finish":
+				activeExperimentInTurn = true
+			}
 			turnObservations = append(turnObservations, obs)
 		}
 
+		if activeExperimentInTurn {
+			passiveTurns = 0
+		} else {
+			passiveTurns++
+		}
+
 		combinedObs := strings.Join(turnObservations, "\n\n---\n\n")
+		// Anti-Stagnation Creative Pivot Trigger: if the agent spends 5+ consecutive turns on basic passive reading/terminal commands
+		// in an active vulnerability hunt without running an EVM experiment or creative mutation, inject a non-linear creative pivot prompt
+		// (without making an extra LLM call inside the loop).
+		objLow := strings.ToLower(sess.Objective)
+		isVulnerabilityHunt := strings.Contains(objLow, "auditar") || strings.Contains(objLow, "vulnerabilidade") || strings.Contains(objLow, "radar") || strings.Contains(objLow, "exploit") || strings.Contains(objLow, "bug")
+		if passiveTurns >= 5 && isVulnerabilityHunt {
+			passiveTurns = 0
+			mFiles := LoadAuditSolidityOrDecompiledFiles(workDir)
+			hiddenVecs := DetectHiddenVariableVectors(mFiles)
+			learnBrief := BuildCrossMissionLearningContext(e.store, sess.Name+" "+sess.TargetPath)
+			combinedObs += "\n\n[GATILHO AUTOMÁTICO ANTI-ESTAGNAÇÃO — SAIA DO BÁSICO E TESTE CAMINHOS NOVOS NA EVM]:\n" +
+				"Você passou 5 turnos consecutivos apenas fazendo leitura linear ou comandos básicos de terminal. Novos bugs nascem tentando caminhos não-lineares e observando anomalias de estado na EVM!\n" +
+				"No próximo turno, chame `run_creative_mutator`, `run_auto_invariant_campaign`, `test_on_anvil_fork` ou `run_stateful_fuzzer` para testar ao menos um destes vetores:\n- " +
+				strings.Join(hiddenVecs, "\n- ") + "\n" + learnBrief
+		}
 		if cacheHitInTurn || curTurns%4 == 0 {
 			if ledger := buildPersistedMemoryLedger(e.store, guard, sess.ID); ledger != "" {
 				combinedObs += ledger
@@ -1117,6 +1147,7 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 	}
 
 complete:
+	ExtractAndStoreMissionLessons(e.store, sess, workDir)
 	approvedFindings, refutedFindings, judgeSection := 0, 0, ""
 	if completionStatus == graph.AuditCompleted && !guard.StopRequested() && ctx.Err() == nil {
 		_, approvedFindings, refutedFindings, judgeSection = e.RunFinalVerificationAndJudgePhase(ctx, &sess, workDir, client, guard)

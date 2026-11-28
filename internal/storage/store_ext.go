@@ -382,3 +382,107 @@ func RestoreFromBackup(backupPath, targetDBPath string) error {
 	}
 	return src.BackupTo(targetDBPath)
 }
+
+// --- Cross-Mission Evolutionary Learning Ledger (Bytecode Fingerprints & Adversarial Lessons) ---
+
+func (s *Store) UpsertBytecodeFingerprint(rec graph.BytecodeFingerprintRecord) error {
+	fp := strings.TrimSpace(rec.Fingerprint)
+	if fp == "" {
+		return nil
+	}
+	if rec.Verdict == "" {
+		rec.Verdict = "custom_defi"
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	_, err := s.db.Exec(`
+		INSERT INTO bytecode_fingerprints (
+			fingerprint, code_size, template_family, verdict, sample_address, chain, times_seen, notes, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
+		ON CONFLICT(fingerprint) DO UPDATE SET
+			times_seen = bytecode_fingerprints.times_seen + 1,
+			template_family = CASE WHEN excluded.template_family != '' THEN excluded.template_family ELSE bytecode_fingerprints.template_family END,
+			verdict = CASE WHEN excluded.verdict = 'vulnerable_poc' OR bytecode_fingerprints.verdict != 'vulnerable_poc' THEN excluded.verdict ELSE bytecode_fingerprints.verdict END,
+			notes = CASE WHEN excluded.notes != '' THEN excluded.notes ELSE bytecode_fingerprints.notes END,
+			updated_at = excluded.updated_at`,
+		fp, rec.CodeSize, rec.TemplateFamily, rec.Verdict, strings.ToLower(rec.SampleAddress), rec.Chain, rec.Notes, now)
+	return err
+}
+
+func (s *Store) GetBytecodeFingerprint(fp string) (graph.BytecodeFingerprintRecord, bool, error) {
+	var rec graph.BytecodeFingerprintRecord
+	var uAt string
+	err := s.db.QueryRow(`
+		SELECT fingerprint, code_size, template_family, verdict, sample_address, chain, times_seen, notes, updated_at
+		FROM bytecode_fingerprints WHERE fingerprint = ?`, strings.TrimSpace(fp)).
+		Scan(&rec.Fingerprint, &rec.CodeSize, &rec.TemplateFamily, &rec.Verdict, &rec.SampleAddress, &rec.Chain, &rec.TimesSeen, &rec.Notes, &uAt)
+	if err == sql.ErrNoRows {
+		return rec, false, nil
+	}
+	if err != nil {
+		return rec, false, err
+	}
+	rec.UpdatedAt, _ = time.Parse(time.RFC3339Nano, uAt)
+	return rec, true, nil
+}
+
+func (s *Store) UpsertAdversarialLesson(l graph.AdversarialLesson) error {
+	l.PatternKey = strings.ToLower(strings.TrimSpace(l.PatternKey))
+	l.StrategyTried = strings.TrimSpace(l.StrategyTried)
+	if l.PatternKey == "" || l.StrategyTried == "" {
+		return nil
+	}
+	if l.ID == "" {
+		l.ID = uuid.NewString()
+	}
+	if l.LessonType == "" {
+		l.LessonType = "creative_pivot"
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	_, err := s.db.Exec(`
+		INSERT INTO adversarial_lessons (
+			id, audit_id, pattern_key, lesson_type, strategy_tried, outcome, next_creative_mutation, times_applied, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
+		ON CONFLICT(pattern_key, strategy_tried) DO UPDATE SET
+			times_applied = adversarial_lessons.times_applied + 1,
+			outcome = excluded.outcome,
+			next_creative_mutation = CASE WHEN excluded.next_creative_mutation != '' THEN excluded.next_creative_mutation ELSE adversarial_lessons.next_creative_mutation END`,
+		l.ID, l.AuditID, l.PatternKey, l.LessonType, l.StrategyTried, l.Outcome, l.NextCreativeMutation, now)
+	return err
+}
+
+func (s *Store) QueryAdversarialLessons(patternHint string, limit int) ([]graph.AdversarialLesson, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 12
+	}
+	hint := strings.ToLower(strings.TrimSpace(patternHint))
+	var rows *sql.Rows
+	var err error
+	if hint != "" {
+		q := "%" + hint + "%"
+		rows, err = s.db.Query(`
+			SELECT id, audit_id, pattern_key, lesson_type, strategy_tried, outcome, next_creative_mutation, times_applied, created_at
+			FROM adversarial_lessons
+			WHERE LOWER(pattern_key) LIKE ? OR LOWER(strategy_tried) LIKE ? OR pattern_key = 'global_evm'
+			ORDER BY CASE WHEN LOWER(pattern_key) LIKE ? THEN 0 ELSE 1 END, created_at DESC LIMIT ?`, q, q, q, limit)
+	} else {
+		rows, err = s.db.Query(`
+			SELECT id, audit_id, pattern_key, lesson_type, strategy_tried, outcome, next_creative_mutation, times_applied, created_at
+			FROM adversarial_lessons
+			ORDER BY created_at DESC LIMIT ?`, limit)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []graph.AdversarialLesson
+	for rows.Next() {
+		var l graph.AdversarialLesson
+		var cAt string
+		if err := rows.Scan(&l.ID, &l.AuditID, &l.PatternKey, &l.LessonType, &l.StrategyTried, &l.Outcome, &l.NextCreativeMutation, &l.TimesApplied, &cAt); err != nil {
+			return nil, err
+		}
+		l.CreatedAt, _ = time.Parse(time.RFC3339Nano, cAt)
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}

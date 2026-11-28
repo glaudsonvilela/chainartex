@@ -2,16 +2,19 @@ package evm
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math"
+	"math/big"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 type RadarFilter struct {
@@ -24,33 +27,39 @@ type RadarFilter struct {
 }
 
 type RadarCandidate struct {
-	ID              string   `json:"id"`
-	Chain           string   `json:"chain"`
-	ChainID         int64    `json:"chain_id"`
-	RPCURL          string   `json:"rpc_url"`
-	Source          string   `json:"source"`       // geckoterminal | dexscreener | defillama | onchain_logs
-	Category        string   `json:"category"`     // dex_pool | yield_vault | custom_defi
-	Name            string   `json:"name"`
-	Symbol          string   `json:"symbol"`
-	ContractAddress string   `json:"contract_address"`
-	PoolAddress     string   `json:"pool_address,omitempty"`
-	DexID           string   `json:"dex_id,omitempty"`
-	LiquidityUSD    float64  `json:"liquidity_usd"`
-	Volume24hUSD    float64  `json:"volume_24h_usd"`
-	FDVUSD          float64  `json:"fdv_usd,omitempty"`
-	APY             float64  `json:"apy,omitempty"`
-	CreatedAt       string   `json:"created_at"`
-	AgeMinutes      int      `json:"age_minutes"`
-	CodeSizeBytes   int      `json:"code_size_bytes"`
-	IsProxy         bool     `json:"is_proxy"`
-	Implementation  string   `json:"implementation,omitempty"`
-	VerifiedSource  bool     `json:"verified_source"`
-	RiskScore       int      `json:"risk_score"`
-	RiskLevel       string   `json:"risk_level"` // critical | high | medium | low
-	RiskSignals     []string `json:"risk_signals"`
-	DangerSelectors []string `json:"danger_selectors,omitempty"`
-	ExplorerURL     string   `json:"explorer_url"`
-	DexURL          string   `json:"dex_url,omitempty"`
+	ID                  string   `json:"id"`
+	Chain               string   `json:"chain"`
+	ChainID             int64    `json:"chain_id"`
+	RPCURL              string   `json:"rpc_url"`
+	Source              string   `json:"source"`       // geckoterminal | dexscreener | defillama | onchain_logs
+	Category            string   `json:"category"`     // dex_pool | yield_vault | custom_defi
+	Name                string   `json:"name"`
+	Symbol              string   `json:"symbol"`
+	ContractAddress     string   `json:"contract_address"`
+	PoolAddress         string   `json:"pool_address,omitempty"`
+	DexID               string   `json:"dex_id,omitempty"`
+	LiquidityUSD        float64  `json:"liquidity_usd"`
+	RealQuoteReserveUSD float64  `json:"real_quote_reserve_usd,omitempty"`
+	LiquidityVerified   bool     `json:"liquidity_verified"`
+	FakeLiquidityReason string   `json:"fake_liquidity_reason,omitempty"`
+	Volume24hUSD        float64  `json:"volume_24h_usd"`
+	FDVUSD              float64  `json:"fdv_usd,omitempty"`
+	APY                 float64  `json:"apy,omitempty"`
+	CreatedAt           string   `json:"created_at"`
+	AgeMinutes          int      `json:"age_minutes"`
+	CodeSizeBytes       int      `json:"code_size_bytes"`
+	BytecodeFingerprint string   `json:"bytecode_fingerprint,omitempty"`
+	TemplateFamily      string   `json:"template_family,omitempty"`
+	IsLaunchpadClone    bool     `json:"is_launchpad_clone,omitempty"`
+	IsProxy             bool     `json:"is_proxy"`
+	Implementation      string   `json:"implementation,omitempty"`
+	VerifiedSource      bool     `json:"verified_source"`
+	RiskScore           int      `json:"risk_score"`
+	RiskLevel           string   `json:"risk_level"` // critical | high | medium | low
+	RiskSignals         []string `json:"risk_signals"`
+	DangerSelectors     []string `json:"danger_selectors,omitempty"`
+	ExplorerURL         string   `json:"explorer_url"`
+	DexURL              string   `json:"dex_url,omitempty"`
 }
 
 type RadarScanResult struct {
@@ -92,6 +101,10 @@ var criticalRiskSelectors = map[string]struct {
 	// Vault / Staking / Reward / Arbitrary Call / Emergency Withdraw
 	"0x2e1a7d4d": {Sig: "withdraw(uint256)", Signal: "Vault/Staking withdraw(uint256)", Weight: 16},
 	"0xb6b55f25": {Sig: "deposit(uint256)", Signal: "Vault/Staking deposit(uint256)", Weight: 16},
+	"0x6e553f65": {Sig: "deposit(uint256,address)", Signal: "ERC-4626 Vault deposit(assets,receiver) (Testar Inflação 1º Depósito/Rounding)", Weight: 26},
+	"0xb460af94": {Sig: "withdraw(uint256,address,address)", Signal: "ERC-4626 Vault withdraw(assets,receiver,owner)", Weight: 24},
+	"0xba087652": {Sig: "redeem(uint256,address,address)", Signal: "ERC-4626 Vault redeem(shares,receiver,owner)", Weight: 24},
+	"0x07a2d13a": {Sig: "convertToShares(uint256)", Signal: "ERC-4626 Share Math convertToShares (Testar Donation/Rounding Drift)", Weight: 22},
 	"0x441a3e70": {Sig: "withdraw(uint256,uint256)", Signal: "MasterChef/Farm withdraw(pid,amount)", Weight: 22},
 	"0xe2bbb158": {Sig: "deposit(uint256,uint256)", Signal: "MasterChef/Farm deposit(pid,amount)", Weight: 22},
 	"0x5312ea8e": {Sig: "emergencyWithdraw(uint256)", Signal: "Saque de Emergência (Testar Bypass de Contabilidade)", Weight: 24},
@@ -137,24 +150,184 @@ func chainExplorerBase(chain string) string {
 	}
 }
 
+type quoteAssetInfo struct {
+	Address  string
+	Decimals int
+	PriceUSD float64
+}
+
+// Per-chain trusted quote assets (WETH, USDC, USDT, WBNB, WMATIC, DAI, USDbC) used to verify real on-chain liquidity in pools.
+var chainTrustedQuoteAssets = map[string][]quoteAssetInfo{
+	"ethereum": {
+		{Address: "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", Decimals: 18, PriceUSD: 3200}, // WETH
+		{Address: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", Decimals: 6, PriceUSD: 1},     // USDC
+		{Address: "0xdac17f958d2ee523a2206206994597c13d831ec7", Decimals: 6, PriceUSD: 1},     // USDT
+		{Address: "0x6b175474e89094c44da98b954eedeac495271d0f", Decimals: 18, PriceUSD: 1},    // DAI
+	},
+	"base": {
+		{Address: "0x4200000000000000000000000000000000000006", Decimals: 18, PriceUSD: 3200}, // WETH
+		{Address: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", Decimals: 6, PriceUSD: 1},     // USDC
+		{Address: "0xd9aaec86b65d86f6a7b5b1b0c42ffa531710b6ca", Decimals: 6, PriceUSD: 1},     // USDbC
+		{Address: "0x50c5725949a6f0c72e6c4a641f24049a917db0cb", Decimals: 18, PriceUSD: 1},    // DAI
+	},
+	"arbitrum": {
+		{Address: "0x82af49447d8a07e3bd95bd0d56f35241523fbab1", Decimals: 18, PriceUSD: 3200}, // WETH
+		{Address: "0xaf88d065e77c8cc2239327c5edb3a432268e5831", Decimals: 6, PriceUSD: 1},     // USDC
+		{Address: "0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9", Decimals: 6, PriceUSD: 1},     // USDT
+		{Address: "0xff970a61a04b1ca14834a43f5de4533ebddb5cc8", Decimals: 6, PriceUSD: 1},     // USDC.e
+	},
+	"bsc": {
+		{Address: "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c", Decimals: 18, PriceUSD: 620}, // WBNB
+		{Address: "0x55d398326f99059ff775485246999027b3197955", Decimals: 18, PriceUSD: 1},   // USDT
+		{Address: "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d", Decimals: 18, PriceUSD: 1},   // USDC
+	},
+	"optimism": {
+		{Address: "0x4200000000000000000000000000000000000006", Decimals: 18, PriceUSD: 3200}, // WETH
+		{Address: "0x0b2c639c533813f4aa9d7837caf62653d097ff85", Decimals: 6, PriceUSD: 1},     // USDC
+		{Address: "0x94b008aa00579c1307b0ef2c499ad98a8ce58e58", Decimals: 6, PriceUSD: 1},     // USDT
+	},
+	"polygon": {
+		{Address: "0x0d500b1d8e8ef31e21c99d1db9a6444d3adf1270", Decimals: 18, PriceUSD: 0.55}, // WMATIC
+		{Address: "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359", Decimals: 6, PriceUSD: 1},     // USDC
+		{Address: "0xc2132d05d31c914a87c6611c10748aeb04b58e8f", Decimals: 6, PriceUSD: 1},     // USDT
+		{Address: "0x7ceb23fd6bc0add59e62ac25578270cff1b9f619", Decimals: 18, PriceUSD: 3200}, // WETH
+	},
+}
+
 // Well-known quote tokens (WETH, USDC, USDT, WBNB, WMATIC, DAI) so we always analyze the new project contract rather than WETH/USDC.
 var knownQuoteTokens = map[string]bool{
 	"0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2": true, // WETH Ethereum
 	"0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48": true, // USDC Ethereum
+	"0xdac17f958d2ee523a2206994597c13d831ec7":    true,
 	"0xdac17f958d2ee523a2206206994597c13d831ec7": true, // USDT Ethereum
+	"0x6b175474e89094c44da98b954eedeac495271d0f": true, // DAI Ethereum
 	"0x4200000000000000000000000000000000000006": true, // WETH Base / Optimism
 	"0x833589fcd6edb6e08f4c7c32d4f71b54bda02913": true, // USDC Base
+	"0xd9aaec86b65d86f6a7b5b1b0c42ffa531710b6ca": true, // USDbC Base
+	"0x50c5725949a6f0c72e6c4a641f24049a917db0cb": true, // DAI Base
 	"0x82af49447d8a07e3bd95bd0d56f35241523fbab1": true, // WETH Arbitrum
 	"0xaf88d065e77c8cc2239327c5edb3a432268e5831": true, // USDC Arbitrum
+	"0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9": true, // USDT Arbitrum
+	"0xff970a61a04b1ca14834a43f5de4533ebddb5cc8": true, // USDC.e Arbitrum
 	"0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c": true, // WBNB BSC
 	"0x55d398326f99059ff775485246999027b3197955": true, // USDT BSC
 	"0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d": true, // USDC BSC
 	"0x0d500b1d8e8ef31e21c99d1db9a6444d3adf1270": true, // WMATIC Polygon
 	"0x3c499c542cef5e3811e1192ce70d8cc03d5c3359": true, // USDC Polygon
+	"0xc2132d05d31c914a87c6611c10748aeb04b58e8f": true, // USDT Polygon
+	"0x7ceb23fd6bc0add59e62ac25578270cff1b9f619": true, // WETH Polygon
+	"0x0b2c639c533813f4aa9d7837caf62653d097ff85": true, // USDC Optimism
+	"0x94b008aa00579c1307b0ef2c499ad98a8ce58e58": true, // USDT Optimism
 }
 
-// ScanLiveEVMRadar discovers newly launched contracts & pools across EVM chains with liquidity >= MinLiquidityUSD (default $1,000),
-// performs fast on-chain bytecode pre-triage (proxy slots, dangerous opcodes, critical DeFi/callback/upgrade selectors),
+// HasSpoofedUnicodeOrFakeTicker detects invisible hair-spaces (\u200a), zero-width chars,
+// directional overrides, or non-ASCII homoglyphs used by scam tokens (e.g., "U\u200aS\u200aO\u200aE", "LU\u200aN\u200aC").
+func HasSpoofedUnicodeOrFakeTicker(name, symbol string) bool {
+	combined := name + " " + symbol
+	for _, r := range combined {
+		// Hair spaces, zero-width spaces, directional marks, byte-order marks
+		if (r >= 0x2000 && r <= 0x200F) || (r >= 0x2028 && r <= 0x202F) || (r >= 0x205F && r <= 0x206F) || r == 0xFEFF {
+			return true
+		}
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return true
+		}
+	}
+	return false
+}
+
+// IsFakeOrManipulatedPoolLiquidity detects synthetic single-sided Uniswap V4 tick quotes and wash-traded honeypots
+// BEFORE wasting RPC or LLM turns on them.
+func IsFakeOrManipulatedPoolLiquidity(dexID, poolAddress, name, symbol string, liqUSD, vol24USD, fdvUSD float64, ageMinutes int) (bool, string) {
+	if HasSpoofedUnicodeOrFakeTicker(name, symbol) {
+		return true, "Unicode spoofing detectado no nome/símbolo (token clone com espaços invisíveis)"
+	}
+
+	isUniV4 := strings.Contains(strings.ToLower(dexID), "uniswap-v4") || len(strings.TrimSpace(poolAddress)) == 66
+
+	// 1. Uniswap V4 / Doppler / Clanker single-sided tick inflation:
+	// Brand-new pools on V4 frequently report $1M-$50M "reserve" from 0.1 WETH + single-sided token supply at extreme ticks.
+	if isUniV4 {
+		if liqUSD > 500_000 && vol24USD < liqUSD*0.15 {
+			return true, fmt.Sprintf("Liquidez sintética single-sided em Uniswap V4 ($%.0f reportado vs $%.0f vol 24h)", liqUSD, vol24USD)
+		}
+		if fdvUSD > 15_000_000 && ageMinutes < 1440 && vol24USD < 250_000 {
+			return true, fmt.Sprintf("FDV artificial de launchpad V4 ($%.0f FDV em %d min com baixo volume orgânico)", fdvUSD, ageMinutes)
+		}
+	}
+
+	// 2. General fake liquidity / dead reserve rules across all DEXes
+	if liqUSD > 5_000_000 && vol24USD < liqUSD*0.03 {
+		return true, fmt.Sprintf("Reserva inflada sem volume proporcional ($%.0f liq vs $%.0f vol)", liqUSD, vol24USD)
+	}
+	if liqUSD > 250_000 && vol24USD < 500 {
+		return true, fmt.Sprintf("Pool inativa/fantasma ($%.0f liq com apenas $%.0f vol)", liqUSD, vol24USD)
+	}
+	if fdvUSD > 0 && liqUSD > 0 && fdvUSD > liqUSD*250 && fdvUSD > 20_000_000 {
+		return true, fmt.Sprintf("Razão FDV/Liquidez artificialmente distorcida (FDV $%.0f vs Liq $%.0f)", fdvUSD, liqUSD)
+	}
+
+	return false, ""
+}
+
+// StripSolidityCBORMetadata removes the trailing CBOR compiler metadata suffix (IPFS/Swarm hash)
+// from runtime bytecode so random bytes inside the metadata hash (such as 0xff or 0xf4)
+// are never misclassified as SELFDESTRUCT or DELEGATECALL opcodes.
+func StripSolidityCBORMetadata(raw []byte) []byte {
+	if len(raw) < 4 {
+		return raw
+	}
+	// Standard Solidity CBOR footer ends with a 2-byte big-endian length of the CBOR payload.
+	cborLen := int(raw[len(raw)-2])<<8 | int(raw[len(raw)-1])
+	if cborLen > 0 && cborLen < 120 && len(raw) > cborLen+2 {
+		cborStart := len(raw) - 2 - cborLen
+		prefix := raw[cborStart]
+		// CBOR map header in Solidity metadata is typically 0xa1, 0xa2, or 0xa3
+		if prefix >= 0xa1 && prefix <= 0xa4 {
+			return raw[:cborStart]
+		}
+	}
+	return raw
+}
+
+// ComputeStructuralBytecodeFingerprint produces a deterministic structural hash of a contract's
+// size bucket, sorted 4-byte selectors, and critical opcode profile, plus identifies known launchpad templates.
+func ComputeStructuralBytecodeFingerprint(codeSize int, selectors []string, opCounts map[string]int) (fingerprint string, templateFamily string, isLaunchpadClone bool) {
+	sortedSels := append([]string(nil), selectors...)
+	sort.Strings(sortedSels)
+
+	selMap := make(map[string]bool, len(sortedSels))
+	for _, s := range sortedSels {
+		selMap[s] = true
+	}
+
+	// Detect standard Clanker / Doppler / Zora ERC20Votes + Permit launchpad token templates
+	hasVotesClock := selMap["0x91ddadf4"] && selMap["0x4bf5d7e9"] // clock() + CLOCK_MODE()
+	hasCustomDefiCallbacks := selMap["0x10d1e85c"] || selMap["0xfa461e33"] || selMap["0x23e30c8b"] ||
+		selMap["0x920f5c84"] || selMap["0x3659cfe6"] || selMap["0x1cff79cd"] ||
+		selMap["0x6e553f65"] || selMap["0x3d18b912"] || selMap["0x5312ea8e"]
+
+	if hasVotesClock && !hasCustomDefiCallbacks {
+		templateFamily = "Doppler/Clanker-ERC20Votes-Launchpad"
+		isLaunchpadClone = true
+	} else if !hasCustomDefiCallbacks && opCounts["DELEGATECALL"] == 0 && len(sortedSels) <= 18 &&
+		selMap["0xa9059cbb"] && selMap["0x23b872dd"] && selMap["0x095ea7b3"] &&
+		!selMap["0x2e1a7d4d"] && !selMap["0xb6b55f25"] && !selMap["0x441a3e70"] {
+		templateFamily = "Standard-Plain-ERC20"
+		isLaunchpadClone = true
+	}
+
+	sizeBucket := (codeSize / 256) * 256
+	sigPayload := fmt.Sprintf("size:%d|family:%s|dc:%d|sd:%d|c2:%d|sels:%s",
+		sizeBucket, templateFamily, opCounts["DELEGATECALL"], opCounts["SELFDESTRUCT"], opCounts["CREATE2"],
+		strings.Join(sortedSels, ","))
+	sum := sha256.Sum256([]byte(sigPayload))
+	fingerprint = hex.EncodeToString(sum[:10])
+	return fingerprint, templateFamily, isLaunchpadClone
+}
+
+// ScanLiveEVMRadar discovers newly launched contracts & pools across EVM chains with verified on-chain liquidity >= MinLiquidityUSD,
+// filters out fake single-sided V4 liquidity and launchpad clones, performs bytecode pre-triage,
 // and ranks candidates by Critical Vulnerability Risk Score.
 func ScanLiveEVMRadar(ctx context.Context, filter RadarFilter) (RadarScanResult, error) {
 	start := time.Now()
@@ -224,16 +397,18 @@ func ScanLiveEVMRadar(ctx context.Context, filter RadarFilter) (RadarScanResult,
 		unique = append(unique, c)
 	}
 
-	// Sort by liquidity descending before bytecode triage so we inspect the highest-value fresh targets first
+	// Sort by organic Volume-backed Liquidity score so wash-traded or synthetic-tick pools don't crowd out real DeFi contracts
 	sort.Slice(unique, func(i, j int) bool {
-		return unique[i].LiquidityUSD > unique[j].LiquidityUSD
+		scoreI := math.Min(unique[i].LiquidityUSD, math.Max(unique[i].Volume24hUSD*4, 25000))
+		scoreJ := math.Min(unique[j].LiquidityUSD, math.Max(unique[j].Volume24hUSD*4, 25000))
+		return scoreI > scoreJ
 	})
-	maxInspect := 28
+	maxInspect := 32
 	if len(unique) > maxInspect {
 		unique = unique[:maxInspect]
 	}
 
-	// 3. Parallel On-Chain Bytecode & Vulnerability Surface Pre-Triage
+	// 3. Parallel On-Chain Bytecode, Real Reserve Verification & Vulnerability Surface Pre-Triage
 	sem := make(chan struct{}, 8)
 	var triageWG sync.WaitGroup
 	for i := range unique {
@@ -242,26 +417,43 @@ func ScanLiveEVMRadar(ctx context.Context, filter RadarFilter) (RadarScanResult,
 			defer triageWG.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			triageCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			triageCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
 			defer cancel()
-			enrichCandidateOnChainRisk(triageCtx, &unique[idx])
+			enrichCandidateOnChainRisk(triageCtx, &unique[idx], filter.MinLiquidityUSD)
 		}(i)
 	}
 	triageWG.Wait()
 
-	// Filter & Rank by RiskScore DESC, then LiquidityUSD DESC
+	// Filter & Rank by RiskScore DESC, then Real Liquidity DESC, deduplicating identical bytecode fingerprints per scan
 	var final []RadarCandidate
+	seenFingerprintCount := map[string]int{}
 	for _, c := range unique {
-		if c.CodeSizeBytes == 0 {
-			continue // EOA or failed RPC check
+		if c.CodeSizeBytes == 0 || c.FakeLiquidityReason != "" {
+			continue // EOA, failed RPC check, or verified fake on-chain liquidity
 		}
-		if filter.OnlyHighRisk && c.RiskScore < 45 {
+		if c.LiquidityUSD < filter.MinLiquidityUSD {
 			continue
+		}
+		if filter.OnlyHighRisk && (c.RiskScore < 45 || c.IsLaunchpadClone) {
+			continue
+		}
+		if c.BytecodeFingerprint != "" {
+			seenFingerprintCount[c.BytecodeFingerprint]++
+			// Never flood the radar with 10 identical clone contracts sharing the exact same bytecode fingerprint
+			if c.IsLaunchpadClone && seenFingerprintCount[c.BytecodeFingerprint] > 1 {
+				continue
+			}
+			if seenFingerprintCount[c.BytecodeFingerprint] > 2 {
+				continue
+			}
 		}
 		final = append(final, c)
 	}
 
 	sort.Slice(final, func(i, j int) bool {
+		if final[i].IsLaunchpadClone != final[j].IsLaunchpadClone {
+			return !final[i].IsLaunchpadClone
+		}
 		if final[i].RiskScore != final[j].RiskScore {
 			return final[i].RiskScore > final[j].RiskScore
 		}
@@ -294,7 +486,7 @@ func fetchGeckoNewPools(ctx context.Context, chainKey string, minLiqUSD, maxAgeH
 		return nil
 	}
 	req.Header.Set("Accept", "application/json;version=20230203")
-	req.Header.Set("User-Agent", "ChainArtex-EVMRadar/2.0")
+	req.Header.Set("User-Agent", "ChainArtex-EVMRadar/2.1")
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -351,14 +543,6 @@ func fetchGeckoNewPools(ctx context.Context, chainKey string, minLiqUSD, maxAgeH
 		vol24, _ := strconv.ParseFloat(p.Attributes.VolumeUSD.H24, 64)
 		fdv, _ := strconv.ParseFloat(p.Attributes.FDVUSD, 64)
 
-		// Filter out fake/manipulated single-sided Uniswap V4 tick quotes (> $50M reserve on a brand-new pool with tiny real volume)
-		if liq > 50_000_000 && vol24 < liq*0.02 {
-			continue
-		}
-		if liq > 5_000_000 && vol24 < 1000 {
-			continue
-		}
-
 		createdAt, err := time.Parse(time.RFC3339, p.Attributes.PoolCreatedAt)
 		ageMin := 15
 		if err == nil {
@@ -366,6 +550,18 @@ func fetchGeckoNewPools(ctx context.Context, chainKey string, minLiqUSD, maxAgeH
 			if maxAgeHours > 0 && now.Sub(createdAt).Hours() > maxAgeHours {
 				continue
 			}
+		}
+
+		poolName := strings.TrimSpace(p.Attributes.Name)
+		sym := poolName
+		if parts := strings.Split(poolName, "/"); len(parts) > 0 {
+			sym = strings.TrimSpace(parts[0])
+		}
+		dexID := p.Relationships.Dex.Data.ID
+		poolAddr := strings.ToLower(strings.TrimSpace(p.Attributes.Address))
+
+		if isFake, _ := IsFakeOrManipulatedPoolLiquidity(dexID, poolAddr, poolName, sym, liq, vol24, fdv, ageMin); isFake {
+			continue
 		}
 
 		baseAddr := extractGeckoTokenAddr(p.Relationships.BaseToken.Data.ID)
@@ -378,12 +574,6 @@ func fetchGeckoNewPools(ctx context.Context, chainKey string, minLiqUSD, maxAgeH
 			continue
 		}
 
-		poolName := strings.TrimSpace(p.Attributes.Name)
-		sym := poolName
-		if parts := strings.Split(poolName, "/"); len(parts) > 0 {
-			sym = strings.TrimSpace(parts[0])
-		}
-
 		out = append(out, RadarCandidate{
 			ID:              fmt.Sprintf("%s:%s", chainKey, strings.ToLower(targetAddr)),
 			Chain:           chainKey,
@@ -394,15 +584,15 @@ func fetchGeckoNewPools(ctx context.Context, chainKey string, minLiqUSD, maxAgeH
 			Name:            poolName,
 			Symbol:          sym,
 			ContractAddress: strings.ToLower(targetAddr),
-			PoolAddress:     strings.ToLower(p.Attributes.Address),
-			DexID:           p.Relationships.Dex.Data.ID,
+			PoolAddress:     poolAddr,
+			DexID:           dexID,
 			LiquidityUSD:    math.Round(liq*100) / 100,
 			Volume24hUSD:    math.Round(vol24*100) / 100,
 			FDVUSD:          math.Round(fdv*100) / 100,
 			CreatedAt:       p.Attributes.PoolCreatedAt,
 			AgeMinutes:      ageMin,
 			ExplorerURL:     chainExplorerBase(chainKey) + strings.ToLower(targetAddr),
-			DexURL:          fmt.Sprintf("https://www.geckoterminal.com/%s/pools/%s", gtNet, strings.ToLower(p.Attributes.Address)),
+			DexURL:          fmt.Sprintf("https://www.geckoterminal.com/%s/pools/%s", gtNet, poolAddr),
 		})
 	}
 	return out
@@ -429,7 +619,7 @@ func fetchDexScreenerLatestEVM(ctx context.Context, allowedChains []string, minL
 	if err != nil {
 		return nil
 	}
-	req.Header.Set("User-Agent", "ChainArtex-EVMRadar/2.0")
+	req.Header.Set("User-Agent", "ChainArtex-EVMRadar/2.1")
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil
@@ -472,7 +662,7 @@ func fetchDexScreenerLatestEVM(ctx context.Context, allowedChains []string, minL
 	if err != nil {
 		return nil
 	}
-	pReq.Header.Set("User-Agent", "ChainArtex-EVMRadar/2.0")
+	pReq.Header.Set("User-Agent", "ChainArtex-EVMRadar/2.1")
 	pResp, err := client.Do(pReq)
 	if err != nil {
 		return nil
@@ -521,6 +711,10 @@ func fetchDexScreenerLatestEVM(ctx context.Context, allowedChains []string, minL
 				continue
 			}
 		}
+		poolAddr := strings.ToLower(strings.TrimSpace(pr.PairAddress))
+		if isFake, _ := IsFakeOrManipulatedPoolLiquidity(pr.DexID, poolAddr, pr.BaseToken.Name, pr.BaseToken.Symbol, pr.Liquidity.USD, pr.Volume.H24, pr.FDV, ageMin); isFake {
+			continue
+		}
 		addr := strings.ToLower(pr.BaseToken.Address)
 		out = append(out, RadarCandidate{
 			ID:              fmt.Sprintf("%s:%s", cKey, addr),
@@ -532,7 +726,7 @@ func fetchDexScreenerLatestEVM(ctx context.Context, allowedChains []string, minL
 			Name:            fmt.Sprintf("%s (%s)", pr.BaseToken.Name, pr.BaseToken.Symbol),
 			Symbol:          pr.BaseToken.Symbol,
 			ContractAddress: addr,
-			PoolAddress:     strings.ToLower(pr.PairAddress),
+			PoolAddress:     poolAddr,
 			DexID:           pr.DexID,
 			LiquidityUSD:    math.Round(pr.Liquidity.USD*100) / 100,
 			Volume24hUSD:    math.Round(pr.Volume.H24*100) / 100,
@@ -546,12 +740,77 @@ func fetchDexScreenerLatestEVM(ctx context.Context, allowedChains []string, minL
 	return out
 }
 
-// enrichCandidateOnChainRisk performs fast bytecode inspection via RPC to score critical vulnerability likelihood.
-func enrichCandidateOnChainRisk(ctx context.Context, cand *RadarCandidate) {
+// verifyOnChainPoolQuoteReserve queries the actual ERC-20 balanceOf(poolAddress) for trusted quote tokens (WETH, USDC, USDT, WBNB, DAI)
+// on 20-byte pool contracts so fake tokens paired against worthless self-minted quote tokens are caught on-chain.
+func verifyOnChainPoolQuoteReserve(ctx context.Context, rpc *RPCClient, chainKey, poolAddress string) (realQuoteUSD float64, checked bool) {
+	poolAddr := strings.ToLower(strings.TrimSpace(poolAddress))
+	if !strings.HasPrefix(poolAddr, "0x") || len(poolAddr) != 42 {
+		return 0, false
+	}
+	quotes := chainTrustedQuoteAssets[strings.ToLower(chainKey)]
+	if len(quotes) == 0 {
+		return 0, false
+	}
+
+	// balanceOf(address) selector = 0x70a08231 + 32-byte padded address
+	paddedPool := "0x70a08231000000000000000000000000" + strings.TrimPrefix(poolAddr, "0x")
+	anyRPCSucceeded := false
+	totalQuoteUSD := 0.0
+
+	for _, q := range quotes {
+		callArg := map[string]any{
+			"to":   q.Address,
+			"data": paddedPool,
+		}
+		rawRes, err := rpc.Call(ctx, "eth_call", []any{callArg, "latest"})
+		if err != nil {
+			continue
+		}
+		var hexVal string
+		if err := json.Unmarshal(rawRes, &hexVal); err != nil {
+			continue
+		}
+		anyRPCSucceeded = true
+		bal := parseHexBigInt(hexVal)
+		if bal.Sign() <= 0 {
+			continue
+		}
+		fBal := new(big.Float).SetInt(bal)
+		div := new(big.Float).SetFloat64(math.Pow10(q.Decimals))
+		fTokens, _ := new(big.Float).Quo(fBal, div).Float64()
+		if fTokens > 0 && !math.IsNaN(fTokens) && !math.IsInf(fTokens, 0) {
+			totalQuoteUSD += fTokens * q.PriceUSD
+		}
+	}
+	return totalQuoteUSD, anyRPCSucceeded
+}
+
+// enrichCandidateOnChainRisk performs fast bytecode inspection and on-chain reserve verification via RPC
+// to filter out fake liquidity and score critical vulnerability likelihood.
+func enrichCandidateOnChainRisk(ctx context.Context, cand *RadarCandidate, minLiqUSD float64) {
 	rpc := NewRPCClient(cand.RPCURL)
 	code, err := rpc.GetCode(ctx, cand.ContractAddress)
 	if err != nil || len(code) <= 2 || code == "0x" {
 		return
+	}
+
+	// 1. On-Chain Real Liquidity Verification for 20-byte pool contracts (Uniswap V2/V3, Aerodrome, Pancake, etc.)
+	if len(cand.PoolAddress) == 42 {
+		if realQuoteUSD, checked := verifyOnChainPoolQuoteReserve(ctx, rpc, cand.Chain, cand.PoolAddress); checked {
+			cand.RealQuoteReserveUSD = math.Round(realQuoteUSD*100) / 100
+			cand.LiquidityVerified = true
+			// In a balanced 50/50 AMM pool, total liquidity is ~2x quote reserve.
+			// If actual hard-asset quote reserve is < $350 (or < 15% of minLiqUSD), it's fake/illiquid.
+			minHardQuote := math.Max(350, minLiqUSD*0.20)
+			if realQuoteUSD < minHardQuote {
+				cand.FakeLiquidityReason = fmt.Sprintf("Reserva real on-chain insuficiente ($%.2f em WETH/USDC/USDT vs $%.0f reportado)", realQuoteUSD, cand.LiquidityUSD)
+				return
+			}
+			// Clamp exaggerated API liquidity to at most 2.5x verified hard-asset reserve
+			if cand.LiquidityUSD > realQuoteUSD*2.5 {
+				cand.LiquidityUSD = math.Round(realQuoteUSD*2.0*100) / 100
+			}
+		}
 	}
 
 	// Check EIP-1967 Proxy implementation slot
@@ -566,15 +825,22 @@ func enrichCandidateOnChainRisk(ctx context.Context, cand *RadarCandidate) {
 	}
 
 	clean := strings.TrimPrefix(strings.ToLower(code), "0x")
-	raw, err := hex.DecodeString(clean)
-	if err != nil || len(raw) == 0 {
+	rawFull, err := hex.DecodeString(clean)
+	if err != nil || len(rawFull) == 0 {
 		return
 	}
-	cand.CodeSizeBytes = len(raw)
+	cand.CodeSizeBytes = len(rawFull)
 
-	score := 15 // base score for active funded contract >= $1k liquidity
+	// Strip trailing CBOR compiler metadata so bytes inside the IPFS/Swarm hash are never misread as SELFDESTRUCT/DELEGATECALL opcodes!
+	rawExec := StripSolidityCBORMetadata(rawFull)
+
+	score := 15 // base score for active funded contract
 	var signals []string
 	var dangerSels []string
+
+	if cand.LiquidityVerified {
+		signals = append(signals, fmt.Sprintf("Reserva On-Chain Verificada ($%.0f USD em moeda forte)", cand.RealQuoteReserveUSD))
+	}
 
 	if cand.IsProxy {
 		score += 24
@@ -583,7 +849,7 @@ func enrichCandidateOnChainRisk(ctx context.Context, cand *RadarCandidate) {
 
 	// Complex custom logic vs tiny clone
 	if cand.CodeSizeBytes >= 10000 {
-		score += 20
+		score += 18
 		signals = append(signals, fmt.Sprintf("Bytecode Complexo (%d bytes — alta superfície de estado)", cand.CodeSizeBytes))
 	} else if cand.CodeSizeBytes >= 5500 {
 		score += 12
@@ -592,7 +858,7 @@ func enrichCandidateOnChainRisk(ctx context.Context, cand *RadarCandidate) {
 
 	// Liquidity tier bonus (higher bounty/extractable TVL)
 	if cand.LiquidityUSD >= 50000 {
-		score += 15
+		score += 14
 		signals = append(signals, fmt.Sprintf("Alta Liquidez On-Chain ($%.0f USD)", cand.LiquidityUSD))
 	} else if cand.LiquidityUSD >= 10000 {
 		score += 10
@@ -601,16 +867,20 @@ func enrichCandidateOnChainRisk(ctx context.Context, cand *RadarCandidate) {
 		score += 5
 	}
 
-	// Scan bytecode instructions for PUSH4 selectors and high-risk opcodes
+	// Scan executable bytecode instructions (excluding CBOR metadata!) for PUSH4 selectors and high-risk opcodes
 	selSet := map[string]bool{}
+	var allSels []string
 	opCounts := map[string]int{}
-	for i := 0; i < len(raw); i++ {
-		op := raw[i]
+	for i := 0; i < len(rawExec); i++ {
+		op := rawExec[i]
 		if op >= 0x60 && op <= 0x7f {
 			n := int(op-0x60) + 1
-			if op == 0x63 && i+4 < len(raw) {
-				sel := "0x" + hex.EncodeToString(raw[i+1:i+5])
-				selSet[sel] = true
+			if op == 0x63 && i+4 < len(rawExec) {
+				sel := "0x" + hex.EncodeToString(rawExec[i+1:i+5])
+				if sel != "0x00000000" && sel != "0xffffffff" && !selSet[sel] {
+					selSet[sel] = true
+					allSels = append(allSels, sel)
+				}
 			}
 			i += n
 			continue
@@ -632,8 +902,8 @@ func enrichCandidateOnChainRisk(ctx context.Context, cand *RadarCandidate) {
 		signals = append(signals, fmt.Sprintf("Opcode DELEGATECALL (%dx)", opCounts["DELEGATECALL"]))
 	}
 	if opCounts["SELFDESTRUCT"] > 0 {
-		score += 25
-		signals = append(signals, "Opcode SELFDESTRUCT detectado")
+		score += 22
+		signals = append(signals, "Opcode SELFDESTRUCT executável detectado")
 	}
 	if opCounts["CREATE2"] > 0 {
 		score += 12
@@ -658,13 +928,18 @@ func enrichCandidateOnChainRisk(ctx context.Context, cand *RadarCandidate) {
 	sort.Strings(dangerSels)
 	cand.DangerSelectors = dangerSels
 
-	// Detect standard Clanker / Doppler ERC20Votes + Permit launchpad token template
-	// (clock() 0x91ddadf4 + CLOCK_MODE() 0x4bf5d7e9 + burn() 0x42966c68 + transferOwnership 0xf2fde38b without custom vault/callback selectors)
-	isStandardVotesLaunchpad := selSet["0x91ddadf4"] && selSet["0x4bf5d7e9"] && cand.CodeSizeBytes >= 9800 && cand.CodeSizeBytes <= 10500 &&
-		!selSet["0x10d1e85c"] && !selSet["0xfa461e33"] && !selSet["0x23e30c8b"] && !selSet["0x3659cfe6"] && !selSet["0x1cff79cd"]
-	if isStandardVotesLaunchpad {
-		score -= 32
-		signals = append(signals, "Template ERC20Votes Launchpad Padrão (Doppler/Clanker — menor probabilidade de bug customizado)")
+	fp, family, isClone := ComputeStructuralBytecodeFingerprint(cand.CodeSizeBytes, allSels, opCounts)
+	cand.BytecodeFingerprint = fp
+	cand.TemplateFamily = family
+	cand.IsLaunchpadClone = isClone
+
+	if isClone {
+		// Hard-cap standard launchpad ERC20 clones (Doppler/Clanker/Plain ERC20) below the High-Risk threshold (45)
+		// so Auto-Pilot never wastes 100 turns auditing a boilerplate ERC20Votes token!
+		if score > 28 {
+			score = 28
+		}
+		signals = append(signals, fmt.Sprintf("Template Padrão Detectado (%s | fingerprint=%s — rebaixado para focar em contratos DeFi customizados)", family, fp[:8]))
 	}
 
 	if score < 10 {

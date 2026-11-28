@@ -79,15 +79,16 @@ func BuildRadarAuditObjective(c evm.RadarCandidate) string {
 			b.WriteString("  * " + sel + "\n")
 		}
 	}
-	b.WriteString("\nDIRETRIZES DE AUDITORIA E EXPLORAÇÃO (PADRÃO MILITAR FAIL-CLOSED):\n" +
+	b.WriteString("\nDIRETRIZES DE AUDITORIA, CRIATIVIDADE ADVERSARIAL E EXPLORAÇÃO DE NOVOS CAMINHOS (PADRÃO MILITAR FAIL-CLOSED):\n" +
 		"1. Inspecione o contrato on-chain (`inspect_onchain_contract`), baixe o código verificado ou decompile o bytecode com Heimdall (`decompile_heimdall`).\n" +
-		"2. Verifique também a pool de liquidez (`" + c.PoolAddress + "`) e contratos periféricos conectados (Staking, Vault, Router, Hook, FeeReceiver ou Deployer).\n" +
-		"3. ATENÇÃO A TEMPLATES CONHECIDOS (Doppler / Uniswap V4 Lockers / Clanker / ERC20Votes): se a pool for um hook ou locker padrão onde `onlyOwner`, `lockPool`, `exitLiquidity` ou `mintInflation` estão corretamente protegidos on-chain, NÃO perca dezenas de turnos tentando raspar HTML ou forçar funções admin bloqueadas; valide rapidamente com `call_view_function` / `test_on_anvil_fork` e conclua (`finish`) com `objective_met=true` demonstrando a evidência técnica de que o contrato é seguro contra roubo externo.\n" +
-		"4. Em código Solidity para `test_on_anvil_fork`, use SEMPRE endereços totalmente em minúsculas (`0x...` lowercase) para evitar erro de checksum `Error (9429)` do Solc.\n" +
-		"5. Priorize falhas de nível HIGH/CRITICAL que permitam drenar fundos reais ou reservas da pool ($" + fmt.Sprintf("%.0f", c.LiquidityUSD) + " USD): " +
-		"manipulação direta de reservas (`burn`/`skim`/`sync` na pool), callbacks de swap/flash-loan sem validação de `msg.sender`, UUPS/initialize desprotegido, " +
-		"falha de controle de acesso em `execute`/`withdraw`, ou erro matemático de reward/share.\n" +
-		"6. Comprove qualquer vulnerabilidade em fork real (`test_on_anvil_fork` na rede `" + c.Chain + "`) medindo lucro líquido positivo na mesma moeda base (WETH/USDC/USDT/WBNB) no mesmo bloco, sem usar `vm.warp`/`vm.roll` artificial e sem `vm.mockCall`/`vm.store`.")
+		"2. Verifique a pool de liquidez (`" + c.PoolAddress + "`) e contratos periféricos conectados (Staking, Vault, Router, Hook, FeeReceiver, Migrator ou Deployer).\n" +
+		"3. FAST-EXIT EM CLONES DE LAUNCHPAD SEGUROS: se o contrato for apenas um token template padrão (Doppler DERC20 / Clanker / ERC20Votes puro) onde `onlyOwner`, `lockPool`, `exitLiquidity` e `migrate` já estão devidamente bloqueados on-chain, NÃO gaste dezenas de turnos repetindo scripts no terminal; valide rapidamente com `test_on_anvil_fork` em 1 único teste e encerre (`finish`) em menos de 12 turnos!\n" +
+		"4. PROIBIDO FICAR SÓ NO BÁSICO EM CONTRATOS CUSTOMIZADOS: novos bugs nascem tentando caminhos novos e observando anomalias de estado na EVM! Se o checklist básico (`onlyOwner`, `initialize`, `burn`) estiver protegido, você DEVE acionar `run_creative_mutator` e `run_auto_invariant_campaign` / `test_on_anvil_fork` para testar:\n" +
+		"   - **Path-Dependence / Comutatividade (`A -> B -> A` vs `A -> A -> B`):** depositar/trocar `1 wei` -> doar/skim -> depositar valor alto -> resgatar e medir o delta exato entre contabilidade interna e saldo real ERC20;\n" +
+		"   - **Interação em Transição de Estado (Callbacks & Hooks):** reentrar ou chamar funções secundárias do protocolo (`sync`, `skim`, `claim`, `donate`, `migrate`) de dentro de `uniswapV2Call`, `uniswapV3SwapCallback`, `unlockCallback` ou `onFlashLoan`;\n" +
+		"   - **Fronteiras Extremas:** `amount = 0`, `1 wei`, `balanceOf(pool) - 1`, auto-transferência (`from == to`) e arredondamento acumulado.\n" +
+		"5. O Sandbox converte qualquer endereço `0x...` automaticamente para o checksum EIP-55 válido do Solc e já inclui `forge-std/Test.sol`. Prefira `test_on_anvil_fork` e `run_stateful_fuzzer` em vez de rodar dezenas de comandos avulsos em `run_terminal`.\n" +
+		"6. Comprove qualquer vulnerabilidade HIGH/CRITICAL em fork real (`test_on_anvil_fork` na rede `" + c.Chain + "`) medindo lucro líquido positivo na mesma moeda base (WETH/USDC/USDT/WBNB) no mesmo bloco, sem `vm.warp`/`vm.roll` artificial entre pernas e sem `vm.mockCall`/`vm.store`.")
 	return b.String()
 }
 
@@ -286,15 +287,24 @@ func (s *Server) runRadarAutoPilotTick(ctx context.Context, filter evm.RadarFilt
 	}
 
 	for _, cand := range res.Candidates {
-		if cand.RiskScore < 50 {
+		if cand.RiskScore < 50 || cand.IsLaunchpadClone || cand.FakeLiquidityReason != "" {
 			continue
 		}
 		key := strings.ToLower(cand.Chain + ":" + cand.ContractAddress)
+		fpKey := ""
+		if cand.BytecodeFingerprint != "" {
+			fpKey = "fp:" + cand.BytecodeFingerprint
+		}
 		globalRadarManager.mu.Lock()
-		already := globalRadarManager.auditedSet[key]
+		already := globalRadarManager.auditedSet[key] || (fpKey != "" && globalRadarManager.auditedSet[fpKey])
 		globalRadarManager.mu.Unlock()
 		if already {
 			continue
+		}
+		if fpKey != "" {
+			globalRadarManager.mu.Lock()
+			globalRadarManager.auditedSet[fpKey] = true
+			globalRadarManager.mu.Unlock()
 		}
 		hm := true // Always run in Continuous Hunt mode so Radar missions never pause mid-investigation due to turn/token caps
 		_, _ = s.launchRadarCandidateAudit(cand, &hm)

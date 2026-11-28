@@ -12,25 +12,26 @@ import (
 	"github.com/google/uuid"
 )
 
-const invariantHunterSystemPrompt = `Você é o ARQUITETO DE FUZZING STATEFUL & INVARIANTES (Auto-Invariant Hunter) do ChainArtex v5.
-Sua missão é descobrir QUEBRAS INÉDITAS DE INVARIANTES usando Foundry Stateful Fuzzing / Property Testing diretamente nos contratos reais do protocolo — testando sequências, valores extremos, avanços de tempo (vm.warp), múltiplos atores e variáveis ocultas (como ETH forçado via vm.deal / selfdestruct) que a leitura manual não enxerga!
+const invariantHunterSystemPrompt = `Você é o ARQUITETO DE FUZZING STATEFUL, FORK PROBING & OBSERVAÇÃO DE ANOMALIAS (Auto-Invariant Hunter) do ChainArtex.
+Sua missão é descobrir QUEBRAS INÉDITAS DE INVARIANTES e ANOMALIAS EMERGENTES DE ESTADO usando Foundry Stateful Fuzzing ("run_stateful_fuzzer") ou Fork Probing ("test_on_anvil_fork") diretamente nos contratos reais do protocolo (locais ou on-chain!).
 
-REGRAS TÉCNICAS PARA COMPILAR E FUZZAR DE PRIMEIRA:
-1. O sandbox preserva o foundry.toml, remappings.txt e lib/ (forge-std, openzeppelin, solady) do repositório!
-2. Em projetos Foundry nativos (src/), o teste roda em test/chainartex/<Nome>.t.sol → importe contratos com "../../src/Nome.sol" OU "src/Nome.sol" (conforme remappings) e "forge-std/Test.sol" (ou declare interface Vm mínima se preferir).
-3. Em projetos Hardhat (contracts/), o teste roda em test_chainartex/<Nome>.t.sol → importe com "../contracts/Nome.sol".
-4. Escreva funções "testFuzz_*" que testem invariantes econômicos reais e variáveis ocultas:
-   - Conservação de valor / solvência (contabilidade interna vs saldo real após ETH forçado),
-   - Fronteiras extremas (amount = 1 wei, uint96 max, block.timestamp == maturity),
-   - Sequências multi-step (mint/deposit -> time warp -> partial redeem/exit -> clearDefault/withdraw).
+REGRAS TÉCNICAS PARA COMPILAR E DESCOBRIR BUGS NOVOS DE PRIMEIRA:
+1. O sandbox já possui "forge-std/Test.sol" linkado automaticamente E converte automaticamente qualquer endereço 0x... para o checksum EIP-55 válido do Solc 0.8+!
+2. Para alvos On-Chain ("addr:0x..."), prefira "test_on_anvil_fork" com funções "testFuzz_*" ou experimentos multi-passo que interajam com o endereço real deployado no fork!
+3. Para repositórios locais, use "run_stateful_fuzzer" importando os contratos reais do projeto.
+4. NÃO TESTE APENAS O BÁSICO (como chamar função onlyOwner esperando revert). Construa experimentos criativos que observem a máquina de estados:
+   - Path-Dependence / Comutatividade: depositar/trocar em 2 fragmentos (1 wei + N) vs 1 fragmento único após doação/skim, verificando se o usuário extrai > 0 wei a mais do que depositou!
+   - Sequências Multi-Passo & Callbacks: mint/deposit -> swap/donate -> callback/claim -> partial withdraw/redeem no mesmo bloco.
+   - Fronteiras Extremas: amount = 0, 1 wei, balanceOf(pool) - 1, auto-transferência (from == to).
 5. Se um teste de invariante FALHAR com contraexemplo real (compiled=true, passed=false, [FAIL: ...]), isso é OURO — você acabou de descobrir um contraexemplo empírico na EVM!
-6. Se a compilação falhar, leia o erro exato do compilador na OBSERVATION, corrija imports/construtor e rode de novo!
-7. NUNCA use cheatcodes proibidos (vm.ffi, vm.broadcast, vm.writeFile, vm.envString).
+6. Se a compilação falhar, leia o erro exato do compilador na OBSERVATION, corrija e rode de novo!
+7. NUNCA use cheatcodes proibidos (vm.ffi, vm.broadcast, vm.writeFile, vm.envString, vm.mockCall, vm.store).
 
 FERRAMENTAS E SCHEMA EXATO DE "args":
 - "read_code": {"file": "src/Arquivo.sol", "start_line": 1, "end_line": 200}
 - "run_stateful_fuzzer": {"test_name": "InvariantHunt", "fuzz_runs": 512, "solidity_code": "// SPDX-License-Identifier: MIT\n..."}
-- "finish_campaign": {"summary": "Resumo dos invariantes testados e eventuais contraexemplos encontrados."}
+- "test_on_anvil_fork": {"test_name": "ForkStateAnomalyHunt", "chain_or_rpc": "base|ethereum|arbitrum|bsc|https://...", "solidity_code": "// SPDX-License-Identifier: MIT\n..."}
+- "finish_campaign": {"summary": "Resumo dos invariantes/caminhos testados e eventuais anomalias ou contraexemplos observados."}
 
 Responda ESTRITAMENTE com UM JSON válido:
 {"thought": "...", "action": "...", "args": {...}}`
@@ -46,8 +47,8 @@ type AutoInvariantResult struct {
 	Summary             string
 }
 
-// RunAutoInvariantFuzzerCampaign proactively synthesizes and executes Foundry stateful fuzzing / invariants
-// using the dedicated Verification Reserve vault to uncover bugs that static reading missed.
+// RunAutoInvariantFuzzerCampaign proactively synthesizes and executes Foundry stateful fuzzing or on-chain fork state-anomaly probing
+// using the dedicated Verification Reserve vault to uncover non-obvious bugs that static reading missed.
 func (e *Engine) RunAutoInvariantFuzzerCampaign(
 	ctx context.Context,
 	sess *graph.AuditSession,
@@ -59,8 +60,12 @@ func (e *Engine) RunAutoInvariantFuzzerCampaign(
 	goalID string,
 ) AutoInvariantResult {
 	var res AutoInvariantResult
-	if client == nil || !client.Enabled() || e.cfg.FoundryBinDir == "" || len(files) == 0 {
-		res.Summary = "Auto-Invariant Hunter ignorado (LLM, Foundry ou arquivos .sol indisponíveis)."
+	if len(files) == 0 {
+		files = LoadAuditSolidityOrDecompiledFiles(repoDir)
+	}
+	isOnChainTarget := strings.HasPrefix(sess.TargetPath, "addr:") || strings.HasPrefix(sess.TargetPath, "tx:")
+	if client == nil || !client.Enabled() || e.cfg.FoundryBinDir == "" || (len(files) == 0 && !isOnChainTarget) {
+		res.Summary = "Auto-Invariant Hunter ignorado (LLM, Foundry ou alvo indisponíveis)."
 		return res
 	}
 	if guard.VerificationBudgetRemaining() < 20000 {
@@ -72,6 +77,7 @@ func (e *Engine) RunAutoInvariantFuzzerCampaign(
 	contracts, _, _ := evm.BuildProtocolGraph(sess.ID, files)
 	coupling := evm.ExtractStateCouplingMatrix(contracts)
 	hidden := DetectHiddenVariableVectors(files)
+	learningCtx := BuildCrossMissionLearningContext(e.store, sess.Name+" "+sess.TargetPath)
 
 	var fileList []string
 	for i, f := range files {
@@ -80,29 +86,43 @@ func (e *Engine) RunAutoInvariantFuzzerCampaign(
 		}
 		fileList = append(fileList, fmt.Sprintf("- %s (%d linhas)", f.RelPath, len(f.Lines)))
 	}
+	if len(fileList) == 0 {
+		fileList = append(fileList, fmt.Sprintf("- Alvo On-Chain: %s (execute test_on_anvil_fork com fuzzing/sequências multi-passo diretamente contra o endereço on-chain!)", sess.TargetPath))
+	}
 
 	var prompt strings.Builder
-	prompt.WriteString(fmt.Sprintf("CAMPANHA AUTOMÁTICA DE FUZZING STATEFUL #%d — %s\n", campNum, sess.Name))
-	prompt.WriteString("ARQUIVOS CORE:\n" + strings.Join(fileList, "\n") + "\n\n")
-	prompt.WriteString(truncateText(evm.FormatStateCouplingReport(coupling, 12), 2000) + "\n\n")
-	prompt.WriteString("VARIÁVEIS OCULTAS PARA TESTAR NO FUZZER:\n- " + strings.Join(hidden, "\n- ") + "\n")
-	if harness := evm.ExtractFoundryHarnessContext(repoDir, files); harness != "" {
-		prompt.WriteString("\n" + truncateText(harness, 3200) + "\n")
+	prompt.WriteString(fmt.Sprintf("CAMPANHA AUTOMÁTICA DE FUZZING & EXPLORAÇÃO DE ESTADO #%d — %s (%s)\n", campNum, sess.Name, sess.TargetPath))
+	prompt.WriteString("ARQUIVOS / ALVOS:\n" + strings.Join(fileList, "\n") + "\n\n")
+	if len(coupling) > 0 {
+		prompt.WriteString(truncateText(evm.FormatStateCouplingReport(coupling, 12), 2000) + "\n\n")
+	}
+	if learningCtx != "" {
+		prompt.WriteString(learningCtx + "\n")
+	}
+	prompt.WriteString("CAMINHOS NÃO-ÓBVIOS E VARIÁVEIS OCULTAS PARA TESTAR:\n- " + strings.Join(hidden, "\n- ") + "\n")
+	if len(files) > 0 {
+		if harness := evm.ExtractFoundryHarnessContext(repoDir, files); harness != "" {
+			prompt.WriteString("\n" + truncateText(harness, 3200) + "\n")
+		}
 	}
 	if strings.TrimSpace(focusHint) != "" {
 		prompt.WriteString("\nFOCO PRIORITÁRIO DESTA CAMPANHA: " + focusHint + "\n")
 	}
-	prompt.WriteString("\nREGRA OBRIGATÓRIA: você tem no máximo 1 leitura opcional. Chame 'run_stateful_fuzzer' IMEDIATAMENTE usando os construtores e o setUp() acima! Se falhar ao compilar, leia o erro, corrija e reexecute!")
+	if isOnChainTarget {
+		prompt.WriteString("\nREGRA OBRIGATÓRIA: como o alvo está deployado on-chain (" + sess.TargetPath + "), chame 'test_on_anvil_fork' (ou 'run_stateful_fuzzer' se houver contratos locais) testando sequências criativas multi-passo, fronteiras de 1 wei e invariantes de solvência! Se falhar ao compilar, corrija e reexecute!")
+	} else {
+		prompt.WriteString("\nREGRA OBRIGATÓRIA: você tem no máximo 1 leitura opcional. Chame 'run_stateful_fuzzer' IMEDIATAMENTE usando os construtores e o setUp() acima! Se falhar ao compilar, leia o erro, corrija e reexecute!")
+	}
 
-	client = client.WithConversation()
+	client = client.WithoutTools().WithConversation()
 	history := []llm.Message{
 		{Role: "system", Content: invariantHunterSystemPrompt},
 		{Role: "user", Content: prompt.String()},
 	}
 
 	_, _ = e.postChat(sess.ID, "system", "logic", "tool_card",
-		fmt.Sprintf("Auto-Invariant Hunter #%d Ativado (Foundry Stateful Fuzzer)", campNum),
-		"Sintetizando invariantes de solvência, variáveis ocultas e fuzzing multi-ator contra contratos reais...", nil)
+		fmt.Sprintf("Auto-Invariant & State-Anomaly Hunter #%d Ativado", campNum),
+		"Sintetizando invariantes de solvência, testes de comutatividade (path-dependence) e fuzzing multi-passo na EVM...", nil)
 
 	const maxSteps = 8
 	readSteps := 0
@@ -114,7 +134,7 @@ func (e *Engine) RunAutoInvariantFuzzerCampaign(
 		if stepIdx == maxSteps {
 			compressed = append(compressed, llm.Message{
 				Role:    "user",
-				Content: "ÚLTIMO PASSO: execute run_stateful_fuzzer com a versão corrigida agora ou chame finish_campaign.",
+				Content: "ÚLTIMO PASSO: execute run_stateful_fuzzer / test_on_anvil_fork com a versão corrigida agora ou chame finish_campaign.",
 			})
 		}
 
@@ -148,10 +168,11 @@ func (e *Engine) RunAutoInvariantFuzzerCampaign(
 		}
 
 		var obs string
-		switch strings.ToLower(strings.TrimSpace(step.Action)) {
+		action := strings.ToLower(strings.TrimSpace(step.Action))
+		switch action {
 		case "read_code":
 			if readSteps >= 1 {
-				obs = "BLOQUEADO (limite de leitura atingido no Auto-Invariant Hunter): use o Harness de Construtores/setUp() já fornecido acima e chame 'run_stateful_fuzzer' AGORA!"
+				obs = "BLOQUEADO (limite de leitura atingido no Auto-Invariant Hunter): chame 'run_stateful_fuzzer' ou 'test_on_anvil_fork' AGORA!"
 				break
 			}
 			readSteps++
@@ -168,11 +189,22 @@ func (e *Engine) RunAutoInvariantFuzzerCampaign(
 				}
 			}
 
-		case "run_stateful_fuzzer", "test_hypothesis_foundry":
+		case "run_stateful_fuzzer", "test_hypothesis_foundry", "test_on_anvil_fork":
 			res.Executed = true
 			testName := sanitizeTestName(strArgAny(step.Args, "test_name", "name", "testName"))
 			solCode := strArgAny(step.Args, "solidity_code", "code", "solidity")
 			fuzzRuns := intArgAny(step.Args, 512, "fuzz_runs", "runs")
+			mode := "fuzz_stateful"
+			forkURL := ""
+			if action == "test_on_anvil_fork" || isOnChainTarget {
+				mode = "anvil_fork"
+				forkSpec := strArgAny(step.Args, "chain_or_rpc", "fork_url", "chain")
+				if forkSpec == "" && strings.Contains(sess.TargetPath, "@") {
+					parts := strings.SplitN(sess.TargetPath, "@", 2)
+					forkSpec = parts[1]
+				}
+				forkURL, _ = evm.ResolveChainRPC(forkSpec, e.cfg.DefaultRPCURL)
+			}
 			if err := ValidateFoundryCode(solCode); err != nil {
 				obs = err.Error()
 			} else if strings.TrimSpace(solCode) == "" {
@@ -183,8 +215,9 @@ func (e *Engine) RunAutoInvariantFuzzerCampaign(
 					FoundryBinDir: e.cfg.FoundryBinDir,
 					TestName:      testName,
 					SolidityCode:  solCode,
-					Mode:          "fuzz_stateful",
+					Mode:          mode,
 					FuzzRuns:      fuzzRuns,
+					ForkURL:       forkURL,
 				})
 				res.Compiled = sbx.Compiled
 				res.Passed = sbx.Passed
@@ -201,12 +234,13 @@ func (e *Engine) RunAutoInvariantFuzzerCampaign(
 				_ = e.store.UpsertExplorationNode(graph.ExplorationNode{
 					ID: tID, AuditID: sess.ID, ParentID: goalID, Worker: "logic", Kind: "invariant_run",
 					Title:       fmt.Sprintf("Auto-Fuzz #%d [%s] compiled=%v passed=%v counterexample=%v", campNum, testName, sbx.Compiled, sbx.Passed, hasFail),
-					Description: fmt.Sprintf("Foundry Stateful Fuzz (%d runs, %dms, src=%s).", fuzzRuns, sbx.DurationMs, sbx.SrcDir),
+					Description: fmt.Sprintf("Foundry Stateful/Fork Fuzz (%s, %d runs, %dms).", mode, fuzzRuns, sbx.DurationMs),
 					Status:      "confirmed", Severity: "info", Category: "invariant", Confidence: 0.96,
 					Evidence: map[string]any{
 						"compiled":       sbx.Compiled,
 						"passed":         sbx.Passed,
 						"counterexample": hasFail,
+						"mode":           mode,
 						"fuzz_runs":      fuzzRuns,
 						"solidity_code":  solCode,
 						"output":         sbx.Output,
@@ -219,16 +253,16 @@ func (e *Engine) RunAutoInvariantFuzzerCampaign(
 					"```text\n"+truncateText(sbx.Output, 1600)+"\n```", nil)
 
 				if hasFail {
-					res.Summary = fmt.Sprintf("CONTRAEXEMPLO REAL ENCONTRADO NO FOUNDRY FUZZER (%s, %d runs)! Investigue e transforme em achado VERIFIED-POC:\n%s",
-						testName, fuzzRuns, truncateText(sbx.Output, 2200))
+					res.Summary = fmt.Sprintf("ANOMALIA / CONTRAEXEMPLO REAL OBSERVADO NA EVM (%s, mode=%s)! Analise o trace abaixo, amplifique o caminho e confirme se há impacto econômico real:\n%s",
+						testName, mode, truncateText(sbx.Output, 2200))
 					return res
 				}
 				if sbx.Compiled && sbx.Passed {
-					res.Summary = fmt.Sprintf("Fuzzer compilou e rodou %d execuções (%s): todos os invariantes desta rodada passaram (%dms). Saída:\n%s",
-						fuzzRuns, testName, sbx.DurationMs, truncateText(sbx.Output, 1000))
+					res.Summary = fmt.Sprintf("Experimento Foundry (%s, mode=%s) compilou e passou (%dms). Trace observado:\n%s",
+						testName, mode, sbx.DurationMs, truncateText(sbx.Output, 1200))
 					return res
 				}
-				obs = fmt.Sprintf("Falha de compilação no Fuzzer (compiled=%v, %dms):\n%s\nCorrija o código Solidity e reexecute!", sbx.Compiled, sbx.DurationMs, sbx.Output)
+				obs = fmt.Sprintf("Falha de compilação no Fuzzer/Fork (compiled=%v, %dms):\n%s\nCorrija o código Solidity e reexecute!", sbx.Compiled, sbx.DurationMs, sbx.Output)
 			}
 
 		case "finish_campaign":
@@ -236,7 +270,7 @@ func (e *Engine) RunAutoInvariantFuzzerCampaign(
 			return res
 
 		default:
-			obs = "Use read_code, run_stateful_fuzzer ou finish_campaign."
+			obs = "Use read_code, run_stateful_fuzzer, test_on_anvil_fork ou finish_campaign."
 		}
 
 		history = append(history, llm.Message{Role: "user", Content: observationForHistory(repoDir, obs)})

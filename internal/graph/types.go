@@ -179,3 +179,31 @@ type EvidenceRecord struct {
 	Confidence      float64   `json:"confidence"`
 	CreatedAt       time.Time `json:"created_at"`
 }
+
+// BytecodeFingerprintRecord persists learned structural bytecode signatures across missions
+// so the agent immediately recognizes previously audited templates, clones, or vulnerable families.
+type BytecodeFingerprintRecord struct {
+	Fingerprint    string    `json:"fingerprint"`
+	CodeSize       int       `json:"code_size"`
+	TemplateFamily string    `json:"template_family"`
+	Verdict        string    `json:"verdict"` // safe_template | custom_defi | vulnerable_poc
+	SampleAddress  string    `json:"sample_address"`
+	Chain          string    `json:"chain"`
+	TimesSeen      int       `json:"times_seen"`
+	Notes          string    `json:"notes"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+// AdversarialLesson persists cross-mission evolutionary learning: failed basic paths, compiler pitfalls,
+// state anomalies observed, and creative multi-hop mutation strategies to prioritize next time.
+type AdversarialLesson struct {
+	ID                   string    `json:"id"`
+	AuditID              string    `json:"audit_id"`
+	PatternKey           string    `json:"pattern_key"`           // e.g. bytecode fingerprint, architecture tag, or selector group
+	LessonType           string    `json:"lesson_type"`           // failed_basic_path | compiler_pitfall | state_anomaly | verified_exploit | creative_pivot
+	StrategyTried        string    `json:"strategy_tried"`        // what path/sequence was attempted
+	Outcome              string    `json:"outcome"`               // what guard blocked it or what state delta emerged
+	NextCreativeMutation string    `json:"next_creative_mutation"` // concrete new path to try on similar contracts
+	TimesApplied         int       `json:"times_applied"`
+	CreatedAt            time.Time `json:"created_at"`
+}

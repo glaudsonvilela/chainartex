@@ -548,11 +548,14 @@ func fetchRoutescanSources(ctx context.Context, chainID int64, addr, outDir stri
 
 func analyzeBytecode(ctx context.Context, hexCode, addr, rpcURL, heimdallBin string, runDecompiler bool) BytecodeReport {
 	clean := strings.TrimPrefix(strings.ToLower(hexCode), "0x")
-	raw, err := hex.DecodeString(clean)
-	rep := BytecodeReport{CodeSizeBytes: len(raw)}
-	if err != nil || len(raw) == 0 {
+	rawFull, err := hex.DecodeString(clean)
+	rep := BytecodeReport{CodeSizeBytes: len(rawFull)}
+	if err != nil || len(rawFull) == 0 {
 		return rep
 	}
+
+	// Strip trailing CBOR compiler metadata so bytes inside the IPFS/Swarm hash are never misread as SELFDESTRUCT/DELEGATECALL opcodes
+	raw := StripSolidityCBORMetadata(rawFull)
 
 	// Disassemble minimally to find PUSH4 selectors & dangerous opcodes (skipping PUSH data)
 	selSet := map[string]bool{}
