@@ -345,7 +345,15 @@ func (e *Engine) fastClientForSession(sess graph.AuditSession) *llm.Client {
 		c.APIKey = e.cfg.FastLLMAPIKey
 	}
 	c.ReasoningBudget = e.cfg.FastReasoningBudget
-	return c
+	return c.WithOutputLimit(e.cfg.FastMaxOutputTokens)
+}
+
+// The fast planner selects actions; callers keep the primary client for proofs and review.
+func (e *Engine) clientForPlanning(sess graph.AuditSession, primary *llm.Client) *llm.Client {
+	if e.cfg.FastPlanner {
+		return e.fastClientForSession(sess)
+	}
+	return primary
 }
 
 // Only exploration uses the fast model. Analysis, experiments and review retain the primary model.

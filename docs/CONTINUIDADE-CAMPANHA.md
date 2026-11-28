@@ -145,3 +145,11 @@ Uma missão preservada e retomada, observada em `running`, turno 16. API `ok`, u
 Smoke tests reais de inferência com pergunta aritmética simples tiveram sucesso nos dois modelos. Isso valida acesso, não qualidade de investigação nem ganho de desempenho. Comunicação entre papéis e credenciais foi validada com provedor simulado; ainda não se demonstrou ganho em achados reais nem se confirmou um novo achado. A delegação depende do coordenador e dos arquivos disponíveis.
 
 Retomada: conferir este manifesto e estado do serviço antes de qualquer reinstalação. Rollback desta etapa: parar controladamente missões, preservar dados atuais, restaurar `chainartex` no diretório bin, `chainartex.env` em `/etc/chainartex.env` e `manifest.json` no manifesto a partir do backup; reiniciar API e retomar somente as missões antes ativas. Não restaurar SQLite antigo automaticamente.
+
+## Planejamento rápido — 28/11/2026
+
+Pedido retomado: reduzir a espera entre ações e manter atividade contínua. O endpoint de atividade mostrou uma chamada Kimi recebendo dados por mais de 90 segundos; isso evidencia geração longa, não travamento da interface.
+
+Adicionado `CHAINARTEX_FAST_PLANNER` (opt-in): somente a seleção de ações usa o cliente rápido; modeler, experimenter, PoC-Prover e revisão mantêm o cliente principal. `CHAINARTEX_FAST_MAX_OUTPUT_TOKENS` limita a geração rápida sem alterar o cliente principal. A configuração pública/health expõe modelo rápido e limites, sem credenciais. Na VM, perfil planejado: Lightning, orçamento de raciocínio 2048, saída 4096; Kimi permanece em max para análise e revisão. A alternativa automática de modelos continua disponível em falhas do provedor.
+
+Validação: `go test ./...` passou; regressões verificam roteamento opt-in, preservação de modelo/credencial/raciocínio dos papéis profundos e limite real enviado na requisição HTTP. Build local concluído. Não foi iniciada auditoria externa para testar. Ganho de tempo ainda depende de medição em produção e disponibilidade do provedor.

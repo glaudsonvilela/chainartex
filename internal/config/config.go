@@ -20,6 +20,8 @@ type Config struct {
 	FastLLMModel        string // optional faster model for parallel Workers & Creative Mutator (Hybrid Mode)
 	FastReasoningEffort string // default "high" for explorers
 	FastLLMAPIKey       string // optional separate credential, never persisted in audit metadata
+	FastPlanner         bool   // route orchestration through the fast model; verification stays primary
+	FastMaxOutputTokens int    // bounded fast responses, independent of deep verification
 	FastReasoningBudget int    // explicit Nemotron reasoning budget
 	FallbackProviders   []FallbackProviderConfig
 	CompactionWindow    int    // working context window tokens (default 200000)
@@ -68,6 +70,8 @@ func Load() Config {
 		FastLLMModel:        strings.TrimSpace(os.Getenv("CHAINARTEX_FAST_LLM_MODEL")),
 		FastReasoningEffort: NormalizeReasoningEffort(provider, envOr("CHAINARTEX_FAST_REASONING_EFFORT", "high")),
 		FastLLMAPIKey:       strings.TrimSpace(os.Getenv("CHAINARTEX_FAST_LLM_API_KEY")),
+		FastPlanner:         envBool("CHAINARTEX_FAST_PLANNER", false),
+		FastMaxOutputTokens: envInt("CHAINARTEX_FAST_MAX_OUTPUT_TOKENS", 8192),
 		FastReasoningBudget: envInt("CHAINARTEX_FAST_REASONING_BUDGET", 16384),
 		FallbackProviders:   detectFallbackProviders(provider),
 		CompactionWindow:    envInt("CHAINARTEX_COMPACTION_WINDOW", 200000),

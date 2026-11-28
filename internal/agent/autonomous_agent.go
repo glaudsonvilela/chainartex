@@ -204,7 +204,7 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 		initUser += "\n\n" + crossLessons
 	}
 
-	client = client.WithConversation()
+	planningClient := e.clientForPlanning(sess, client).WithConversation()
 	history, err := e.prepareAutonomousHistory(sess, guard, workDir, initUser)
 	if err != nil {
 		sess.Status = graph.AuditFailed
@@ -238,7 +238,7 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 		if brief := e.questBrief(sess.ID); brief != "" {
 			compressed = append(compressed, llm.Message{Role: "user", Content: brief})
 		}
-		resp, err := client.ChatHistory(ctx, compressed)
+		resp, err := planningClient.ChatHistory(ctx, compressed)
 		if err != nil {
 			if resp.TokensUsed > 0 {
 				_, sess.TokensUsed, _ = guard.Consume(0, resp.TokensUsed)

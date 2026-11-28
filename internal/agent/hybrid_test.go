@@ -29,3 +29,30 @@ func TestHybridRoleRoutingAndCredentialIsolation(t *testing.T) {
 		t.Fatal("cross-provider model override")
 	}
 }
+
+func TestFastPlannerPreservesDeepClient(t *testing.T) {
+	e := NewEngine(config.Config{LLMProvider: "nvidia", LLMAPIKey: "primary-fixture", FastLLMAPIKey: "fast-fixture", FastLLMModel: "nvidia/nemotron-3.5-lightning-30b-a3b", ReasoningEffort: "max", FastReasoningEffort: "low", FastReasoningBudget: 2048}, nil)
+	sess := graph.AuditSession{ID: "planner", LLMProvider: "nvidia", LLMModel: "moonshotai/kimi-k3.1-pro"}
+	primary := e.clientForSession(sess)
+	if e.clientForPlanning(sess, primary) != primary {
+		t.Fatal("fast planning must be opt-in")
+	}
+	e.cfg.FastPlanner = true
+	fast := e.clientForPlanning(sess, primary)
+	if fast.Model != e.cfg.FastLLMModel || fast.APIKey != "fast-fixture" || fast.ReasoningBudget != 2048 {
+		t.Fatal("fast planner routing lost")
+	}
+	if primary.Model != sess.LLMModel || primary.APIKey != "primary-fixture" || primary.ReasoningEffort != "max" {
+		t.Fatal("proof/review client was mutated")
+	}
+	for _, role := range []string{"modeler", "experimenter", "reviewer"} {
+		c := e.clientForQuest(sess, role)
+		if c.Model != primary.Model || c.ReasoningEffort != "max" {
+			t.Fatal("deep role changed", role)
+		}
+	}
+	e.cfg.FastLLMModel = ""
+	if c := e.clientForPlanning(sess, primary); c.Model != primary.Model {
+		t.Fatal("missing fast model must retain primary")
+	}
+}

@@ -112,6 +112,15 @@ func (c *Client) WithFastMode(fastModel, fastEffort string) *Client {
 	return &cp
 }
 
+// WithOutputLimit returns an independent client with a per-response generation cap.
+func (c *Client) WithOutputLimit(tokens int) *Client {
+	cp := *c
+	if tokens > 0 {
+		cp.maxOutputTokens = tokens
+	}
+	return &cp
+}
+
 func (c *Client) Enabled() bool {
 	if c.Provider == "" || c.Provider == "heuristic" {
 		return false
