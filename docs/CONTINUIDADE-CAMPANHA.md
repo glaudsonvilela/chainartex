@@ -7,10 +7,10 @@ Implementar melhorias no motor de descobertas, missões cooperativas com progres
 ## Estado atual
 
 - Base: `a41d448` em `main`, repositório `glaudsonvilela/chainartex`.
-- Etapa atual: **3 concluída — próxima etapa: validação final e implantação**.
+- Etapa atual: **4 concluída — implementada, testada e implantada em 28/11/2026**.
 - Fonte de produção: `/opt/chainartex` na VM `sherlock-v62`.
 - Checkout de desenvolvimento: `/mnt/sherlock-ssd/chainartex`.
-- Produção ainda não alterada por esta campanha.
+- Código em produção: `e45cfc7d183daa427a15e7aacee2290ff30ca8d3`; commits posteriores de documentação não alteram o executável.
 
 ## Plano em commits incrementais
 
@@ -18,7 +18,7 @@ Implementar melhorias no motor de descobertas, missões cooperativas com progres
 - [x] 1. Corrigir provas, cobertura, fechamento e memória; adicionar regressões.
 - [x] 2. Persistir missões cooperativas, fila sem perda, deduplicação e recuperação; integrar workers.
 - [x] 3. Expor progresso compreensível e quadro de campanha na interface; detalhes técnicos expansíveis.
-- [ ] 4. Executar testes, build e smoke tests; implantar com backup e verificar serviços.
+- [x] 4. Executar testes, build e smoke tests; implantar com backup e verificar serviços.
 
 Cada commit de etapa deve atualizar este documento e ser publicado no GitHub. Se interrompido, conferir `git status`, `git log`, este arquivo e o estado dos serviços antes de continuar. Nunca sobrescrever alterações externas nem assumir que um commit foi implantado só porque foi publicado.
 
@@ -51,7 +51,7 @@ Rodar regressões e `go test ./...`, testes de concorrência das novas funções
 
 ## Próxima ação ao retomar
 
-Implementar etapa 1 em `internal/agent/verifier.go`, `internal/evm/coverage.go`, `internal/agent/memory_ledger.go` e respectivos testes. Verificar compatibilidade dos produtores de evidência antes de endurecer os consumidores.
+A implementação e a implantação estão concluídas. Conferir `git status`, `git log`, `/opt/chainartex/deployed-campaign.json` e os serviços antes de novos trabalhos. Não reaplicar as etapas abaixo: são o histórico. Para medir ganho real de descoberta, a próxima evolução é um benchmark controlado com vulnerabilidades conhecidas, avaliando acertos, falsos positivos, custo e tempo. Esse benchmark ainda não foi executado.
 
 ## Entrega da etapa 1
 
@@ -74,3 +74,30 @@ Cada nova mensagem não humana recebe uma explicação estruturada: etapa, agora
 ## Revisão antes da implantação
 
 A revisão acionada diretamente pelo coordenador também revalida o vínculo da prova e grava o veredito. Crédito não duplica uma mesma execução aprovada e é recalculado quando a evidência é invalidada. Teste de revogação adicionado. O mapa não marca uma região como verificada só por receber um intent. Painel lateral mostra os papéis cooperativos atuais e tarefas efetivamente em execução. Suíte Go passou após a revisão.
+
+## Entrega da etapa 4 — implantação verificada
+
+Publicado em etapas no GitHub: `b58ef31` (continuidade antes do código), `88dbf0a` (evidências), `554ad1a` (missões cooperativas), `2ea26b9` (comunicação/interface), `e45cfc7d` (revisão e crédito).
+
+Validação final:
+
+- `go test ./...`: aprovado.
+- `go test -race ./internal/agent ./internal/storage -run 'TestCampaign|TestQuest|TestAudit|TestProgress' -count=1`: aprovado.
+- Build do backend e `npm run build` no frontend: aprovados.
+- API saudável, interface HTTP 200 e endpoint de campanha disponível após reinício.
+- Duas missões existentes preservadas; nenhuma missão real iniciada para testar.
+- Conferência visual da interface implantada e de fixture local isolada: quadro, tarefa pendente, explicação Agora/Resultado/Próximo e detalhes expansíveis. Fixture não foi inserida no banco de produção.
+
+Release: `/opt/chainartex/releases/campaign-e45cfc7d`.
+Backup: `/opt/chainartex/backups/campaign-e45cfc7d`.
+Manifesto: `/opt/chainartex/deployed-campaign.json`.
+SHA256 do binário: `e3d045b7f7d3eefdb71af7a61d1af8d1cc8f9957213e06232812bd7644546184`.
+Serviços: `chainartex-api` e `chainartex-web`.
+
+### Reversão, apenas se necessária
+
+Verificar primeiro se há missão ativa; interromper de forma controlada antes de reverter. Parar os dois serviços. Preservar uma cópia do estado atual. Restaurar `internal`, `cmd`, `web`, `web-runtime`, `bin`, `go.mod`, `go.sum` e `README.md` do backup acima para `/opt/chainartex`, conservando proprietário `sherlock:sherlock`; iniciar os serviços e verificar `/api/health` na porta 8090 e interface na 3000. A tabela nova é aditiva: não restaurar automaticamente o banco antigo, pois isso perderia atividade posterior. O snapshot SQLite do backup serve para recuperação explícita de desastre, com os serviços parados e após preservar banco/WAL/SHM atuais.
+
+### Limites da validação
+
+As regressões demonstram correções de integridade e retomada; não demonstram aumento de descobertas em contratos reais. A vinculação léxica de testes é uma barreira conservadora, não uma prova formal; a revisão independente continua necessária. Mensagens antigas mantêm seu formato original. Tarefas inconclusivas exigem retomada ou adiamento explícito, e crédito pode ser revogado quando a evidência deixa de ser válida.
