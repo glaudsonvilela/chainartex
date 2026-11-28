@@ -68,6 +68,7 @@ type Client struct {
 	FallbackModels   []string
 	FallbackTargets  []ProviderTarget
 	ReasoningEffort  string
+	ReasoningBudget  int
 	CompactionWindow int
 	ToolSpecs        []ToolSpec
 	HTTP             *http.Client
@@ -206,6 +207,15 @@ func (c *Client) chatOpenAICompatHistory(ctx context.Context, messages []Message
 			eff = "high" // NVIDIA NIM valid tiers: low, high, max
 		}
 		payload["reasoning_effort"] = eff
+	}
+	if c.Provider == "nvidia" && strings.HasPrefix(modelLow, "nvidia/nemotron-3.5-") {
+		payload["chat_template_kwargs"] = map[string]any{"enable_thinking": true}
+		if c.ReasoningBudget > 0 {
+			payload["reasoning_budget"] = c.ReasoningBudget
+			if c.ReasoningBudget >= payload["max_tokens"].(int) {
+				payload["max_tokens"] = c.ReasoningBudget + 4096
+			}
+		}
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {

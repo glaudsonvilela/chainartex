@@ -18,6 +18,7 @@ import (
 func TestCampaignSquadPreservesAllQuestsAndHandsOff(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
+			Model    string `json:"model"`
 			Messages []struct {
 				Content string `json:"content"`
 			} `json:"messages"`
@@ -26,6 +27,16 @@ func TestCampaignSquadPreservesAllQuestsAndHandsOff(t *testing.T) {
 		prompt := ""
 		for _, m := range req.Messages {
 			prompt += m.Content
+		}
+		if strings.Contains(prompt, "Papel cooperativo: explorer") {
+			if req.Model != "fast-fixture" || r.Header.Get("Authorization") != "Bearer fast-key" {
+				t.Error("explorer routing failed")
+			}
+		} else if req.Model != "mock" || r.Header.Get("Authorization") != "Bearer primary-key" {
+			t.Error("deep role routing failed")
+		}
+		if strings.Contains(prompt, "Papel cooperativo: modeler") && (!strings.Contains(prompt, "Fonte: nó") || !strings.Contains(prompt, "Comparar saldo")) {
+			t.Error("handoff evidence lost")
 		}
 		out := `{"action":"discard_hypothesis","args":{"reason":"Fixture: proteção de acesso observada no contrato; hipótese descartada, não prova de segurança universal."}}`
 		if strings.Contains(prompt, "Papel cooperativo: explorer") || strings.Contains(prompt, "Papel cooperativo: modeler") {
@@ -39,13 +50,13 @@ func TestCampaignSquadPreservesAllQuestsAndHandsOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	e := NewEngine(config.Load(), s)
+	e := NewEngine(config.Config{LLMProvider: "openai", LLMBaseURL: server.URL, LLMAPIKey: "primary-key", FastLLMModel: "fast-fixture", FastLLMAPIKey: "fast-key"}, s)
 	target, _ := filepath.Abs("../../examples/vulnerable-vault")
 	sess := graph.AuditSession{ID: "squad", Name: "fixture", TargetPath: target, Status: graph.AuditRunning, LLMProvider: "openai", LLMModel: "mock", MaxTurns: 100, MaxTokenBudget: 1000000}
 	if err = s.CreateAudit(sess); err != nil {
 		t.Fatal(err)
 	}
-	e.sessionKeys[sess.ID] = sessionLLMOverride{APIKey: "fixture", BaseURL: server.URL}
+
 	raw := []any{}
 	for i := 0; i < 7; i++ {
 		raw = append(raw, map[string]any{"title": fmt.Sprintf("Quest %d", i), "focus": fmt.Sprintf("Experiment %d", i)})

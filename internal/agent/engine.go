@@ -332,7 +332,28 @@ func (e *Engine) fastClientForSession(sess graph.AuditSession) *llm.Client {
 	if base == nil || !base.Enabled() {
 		return base
 	}
-	return base.WithFastMode(e.cfg.FastLLMModel, e.cfg.FastReasoningEffort)
+	// Do not send an unrelated session/provider to the configured explorer model.
+	if base.Provider != e.cfg.LLMProvider || strings.TrimSpace(e.cfg.FastLLMModel) == "" {
+		return base
+	}
+	c := base.WithFastMode(e.cfg.FastLLMModel, e.cfg.FastReasoningEffort)
+	// A session-specific endpoint may be a different service; never disclose the global key there.
+	e.mu.RLock()
+	_, overridden := e.sessionKeys[sess.ID]
+	e.mu.RUnlock()
+	if !overridden && e.cfg.FastLLMAPIKey != "" {
+		c.APIKey = e.cfg.FastLLMAPIKey
+	}
+	c.ReasoningBudget = e.cfg.FastReasoningBudget
+	return c
+}
+
+// Only exploration uses the fast model. Analysis, experiments and review retain the primary model.
+func (e *Engine) clientForQuest(sess graph.AuditSession, role string) *llm.Client {
+	if role == "explorer" {
+		return e.fastClientForSession(sess)
+	}
+	return e.clientForSession(sess)
 }
 
 func (e *Engine) Subscribe(auditID string) (chan graph.AuditEvent, func()) {

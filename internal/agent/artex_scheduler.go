@@ -456,9 +456,9 @@ func (e *Engine) runAnchoredWorker(
 		// Publish worker adversarial reasoning thought live into Auto-Chat
 		if strings.TrimSpace(step.Thought) != "" {
 			_, _ = e.postChat(sess.ID, "assistant", workerName, "text",
-				fmt.Sprintf("%s (Passo %d/%d) — Ação → %s", workerName, stepIdx, maxWorkerSteps, step.Action),
+				fmt.Sprintf("%s · %s (Passo %d/%d) — Ação → %s", workerName, resp.ModelUsed, stepIdx, maxWorkerSteps, step.Action),
 				step.Thought,
-				map[string]any{"worker": workerName, "step": stepIdx, "action": step.Action},
+				map[string]any{"worker": workerName, "step": stepIdx, "action": step.Action, "provider": resp.ProviderUsed, "model": resp.ModelUsed},
 			)
 		}
 

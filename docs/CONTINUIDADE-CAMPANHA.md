@@ -125,3 +125,13 @@ Limites: filtragem web é heurística; reconhecimento de clone cobre runtime EIP
 ## Equipe com dois modelos e credenciais — em implementação
 
 Pedido: usar duas chaves NVIDIA da VM para cooperação rápida sem análise rasa; preservar Kimi/max para hipóteses difíceis e revisão. Implementar credencial separada para exploradores Lightning, roteamento por papel, repasse persistente com fonte e limitação, e delegação inicial efetiva baseada em arquivo real. Nunca promover consenso textual a prova. Localização da segunda chave em investigação, sem expor valores. Testes com provedores simulados devem verificar chave/modelo/payload e entrega da pista ao próximo papel antes de ativação real.
+
+### Retomada em 28/11 — equipe híbrida implementada
+
+Exploradores usam `CHAINARTEX_FAST_LLM_MODEL` e `CHAINARTEX_FAST_LLM_API_KEY`; modeler/experimenter/revisor mantêm o cliente principal e Kimi/max. Sessões com endpoint/credencial próprios não recebem a chave global dos exploradores. Repasse persistido inclui nó, tarefa, agente de origem e ressalva de que o relato exige verificação. Mensagens mostram modelo configurado no início e modelo efetivamente utilizado nas respostas, incluindo fallback.
+
+Lightning recebe `chat_template_kwargs.enable_thinking=true` e orçamento explícito `CHAINARTEX_FAST_REASONING_BUDGET` (16384 por padrão), com espaço adicional para resposta. Referência: https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b/build . Isso não reduz o esforço do Kimi.
+
+Credenciais adicionais localizadas nos perfis de modelos do PostgreSQL do Artex. Somente configurações foram consultadas; conversas não foram lidas. Material secreto permanece na VM, fora do repositório e dos logs.
+
+`go test ./...` e teste `-race` de roteamento/campanha passaram; fixture verifica cabeçalho de autenticação, modelo por papel, parâmetros de raciocínio e entrega da pista ao modeler. Build Go aprovado. Não há benchmark de ganho de descobertas; não foi implementada delegação inicial automática adicional. Implantação desta etapa ainda pendente neste commit.

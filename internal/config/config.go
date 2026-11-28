@@ -18,7 +18,9 @@ type Config struct {
 	LLMModel            string
 	ReasoningEffort     string // low | high | max (medium mapped cleanly for NVIDIA compatibility)
 	FastLLMModel        string // optional faster model for parallel Workers & Creative Mutator (Hybrid Mode)
-	FastReasoningEffort string // default "low" for fast Workers
+	FastReasoningEffort string // default "high" for explorers
+	FastLLMAPIKey       string // optional separate credential, never persisted in audit metadata
+	FastReasoningBudget int    // explicit Nemotron reasoning budget
 	FallbackProviders   []FallbackProviderConfig
 	CompactionWindow    int    // working context window tokens (default 200000)
 	MaxOutputTokens     int    // per-completion output limit (default 8192)
@@ -65,6 +67,8 @@ func Load() Config {
 		ReasoningEffort:     NormalizeReasoningEffort(provider, envOr("CHAINARTEX_REASONING_EFFORT", "max")),
 		FastLLMModel:        strings.TrimSpace(os.Getenv("CHAINARTEX_FAST_LLM_MODEL")),
 		FastReasoningEffort: NormalizeReasoningEffort(provider, envOr("CHAINARTEX_FAST_REASONING_EFFORT", "high")),
+		FastLLMAPIKey:       strings.TrimSpace(os.Getenv("CHAINARTEX_FAST_LLM_API_KEY")),
+		FastReasoningBudget: envInt("CHAINARTEX_FAST_REASONING_BUDGET", 16384),
 		FallbackProviders:   detectFallbackProviders(provider),
 		CompactionWindow:    envInt("CHAINARTEX_COMPACTION_WINDOW", 200000),
 		MaxOutputTokens:     envInt("CHAINARTEX_MAX_OUTPUT_TOKENS", 8192),

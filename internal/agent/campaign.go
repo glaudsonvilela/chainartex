@@ -188,12 +188,13 @@ func (e *Engine) runPendingQuests(ctx context.Context, sess *graph.AuditSession,
 					_ = e.store.UpsertAssetEdge(edge)
 				}
 				worker := fmt.Sprintf("%s-%d", q.Role, index)
+				questClient := e.clientForQuest(baseSession, q.Role)
 				intent := WorkerIntent{ID: q.ID, AnchorAssetID: anchor, Title: q.Title, Focus: fmt.Sprintf("Papel cooperativo: %s. Arquivo: %s. %s\nTentativa %d. Resultado anterior: %s", q.Role, q.File, q.Focus, q.Attempts, q.Result), Category: q.Category}
 				_ = e.store.UpsertExplorationNode(graph.ExplorationNode{ID: q.ID, AuditID: q.AuditID, ParentID: q.ParentID, AnchorAssetID: anchor, Worker: worker, Kind: "intent", Title: q.Title, Description: intent.Focus, Status: "running", Category: q.Category})
 				_ = e.store.UpsertExplorationEdge(graph.ExplorationEdge{ID: uuid.NewString(), AuditID: q.AuditID, FromID: q.ParentID, ToID: q.ID, Relation: "spawns"})
-				_, _ = e.postChat(q.AuditID, "assistant", worker, "progress", "Investigação iniciada", fmt.Sprintf("Agora: %s.\nObjetivo: %s\nPróximo: registrar evidências e repassar o resultado para revisão.", q.Title, q.Focus), map[string]any{"quest_id": q.ID, "state": "investigating"})
+				_, _ = e.postChat(q.AuditID, "assistant", worker, "progress", "Investigação iniciada", fmt.Sprintf("Agora: %s.\nModelo: %s. Papel: %s.\nObjetivo: %s\nPróximo: registrar evidências e repassar o resultado para revisão.", q.Title, questClient.Model, q.Role, q.Focus), map[string]any{"quest_id": q.ID, "state": "investigating"})
 				local := baseSession
-				st := e.runAnchoredWorker(ctx, &local, q.TargetDir, e.fastClientForSession(baseSession), guard, worker, intent, byID, files, contracts)
+				st := e.runAnchoredWorker(ctx, &local, q.TargetDir, questClient, guard, worker, intent, byID, files, contracts)
 				state := "retryable"
 				result := "Investigação inconclusiva; é necessário retomar ou adiar com justificativa."
 				if st.confirmed > 0 {
@@ -215,7 +216,7 @@ func (e *Engine) runPendingQuests(ctx context.Context, sess *graph.AuditSession,
 						for _, n := range snap.ExplorationNodes {
 							if n.ParentID == q.ID && (n.Kind == "fact" || n.Kind == "hint") && !strings.HasPrefix(n.Title, "[REDISTRIBUIR]") {
 								hasEvidence = true
-								handoff += "\n" + n.Title + ": " + truncateText(n.Description, 500)
+								handoff += fmt.Sprintf("\nFonte: nó %s, tarefa %s, agente %s. Relato a verificar, não prova: %s: %s", n.ID, q.ID, n.Worker, n.Title, truncateText(n.Description, 500))
 							}
 						}
 					}
