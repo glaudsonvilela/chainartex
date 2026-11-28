@@ -1,0 +1,54 @@
+# Continuidade — campanha cooperativa ChainArtex
+
+## Pedido e autorização
+
+Implementar melhorias no motor de descobertas, missões cooperativas com progresso comprovado e comunicação simples em português em cada atualização. Publicar cada etapa concluída no GitHub. Preparar e validar a implantação na VM Debian existente. Não iniciar auditorias externas para validar essas mudanças.
+
+## Estado atual
+
+- Base: `a41d448` em `main`, repositório `glaudsonvilela/chainartex`.
+- Etapa atual: **0 — plano registrado; implementação ainda não iniciada**.
+- Fonte de produção: `/opt/chainartex` na VM `sherlock-v62`.
+- Checkout de desenvolvimento: `/mnt/sherlock-ssd/chainartex`.
+- Produção ainda não alterada por esta campanha.
+
+## Plano em commits incrementais
+
+- [x] 0. Registrar este documento antes de alterar o código.
+- [ ] 1. Corrigir provas, cobertura, fechamento e memória; adicionar regressões.
+- [ ] 2. Persistir missões cooperativas, fila sem perda, deduplicação e recuperação; integrar workers.
+- [ ] 3. Expor progresso compreensível e quadro de campanha na interface; detalhes técnicos expansíveis.
+- [ ] 4. Executar testes, build e smoke tests; implantar com backup e verificar serviços.
+
+Cada commit de etapa deve atualizar este documento e ser publicado no GitHub. Se interrompido, conferir `git status`, `git log`, este arquivo e o estado dos serviços antes de continuar. Nunca sobrescrever alterações externas nem assumir que um commit foi implantado só porque foi publicado.
+
+## Defeitos demonstrados na análise
+
+1. `VerifyObjectiveCompletion` aceita `unfinished_needs_reallocation`.
+2. O mesmo verificador aceita o rótulo `VERIFIED-POC` sem execução associada.
+3. `ValidatePoCExecutionBinding` aceita comentário com nome do alvo e asserção tautológica.
+4. `ComputeMultiDimensionalCoverage` credita propriedade verificada a teste reprovado.
+5. Squad trunca intents acima de cinco; não há fila persistente com retomada.
+6. Workers contam candidatos como confirmados antes da prova/revisão.
+7. Memória de lições é extraída antes da revisão final; `[FAIL` isolado vira anomalia.
+
+A suíte original passou na análise. Quatro testes novos reproduziram os quatro primeiros problemas. Ausência de findings nas missões antigas não demonstra falsos negativos: é necessário benchmark com falhas conhecidas para afirmar ganho de descoberta.
+
+## Regras de implementação
+
+- Distinguir candidato, execução, prova vinculada e revisão aprovada.
+- Tarefa inconclusiva permanece visível; retomar ou adiar explicitamente com motivo, sem loop infinito.
+- Deduplicar por alvo/hipótese; uma nova tentativa conserva identidade e histórico.
+- Nenhum crédito por texto, número de tokens, severidade alegada ou compilação isolada.
+- Crédito de equipe por evidência revisada e refutação fundamentada; sem incentivar achados inventados.
+- Toda atualização apresenta ação atual, resultado/limitação e próximo passo em português simples.
+- Não mostrar porcentagem global sem denominador real; não inventar progresso em espera.
+- Detalhes de código e ferramentas ficam acessíveis sem dominar a conversa.
+
+## Validação e implantação
+
+Rodar regressões e `go test ./...`, testes de concorrência das novas funções, build do backend e validação/build do frontend. Usar banco temporário e fixtures para testes. Antes da implantação, verificar missões em execução; preservar banco/workspaces, backup do binário e runtime web, validar health/API após reinício. Registrar resultado e comandos relevantes aqui.
+
+## Próxima ação ao retomar
+
+Implementar etapa 1 em `internal/agent/verifier.go`, `internal/evm/coverage.go`, `internal/agent/memory_ledger.go` e respectivos testes. Verificar compatibilidade dos produtores de evidência antes de endurecer os consumidores.
