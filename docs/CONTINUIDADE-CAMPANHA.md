@@ -101,3 +101,7 @@ Verificar primeiro se há missão ativa; interromper de forma controlada antes d
 ### Limites da validação
 
 As regressões demonstram correções de integridade e retomada; não demonstram aumento de descobertas em contratos reais. A vinculação léxica de testes é uma barreira conservadora, não uma prova formal; a revisão independente continua necessária. Mensagens antigas mantêm seu formato original. Tarefas inconclusivas exigem retomada ou adiamento explícito, e crédito pode ser revogado quando a evidência deixa de ser válida.
+
+## Correção de reconhecimento — em andamento
+
+Pedido: corrigir dificuldades observadas na missão de 28/11. Evidências: clone EIP-1167 marcado como não proxy; buscas RSS irrelevantes; consultas GitHub confundindo arquivo com repositório; ABI decompilada incerta; nenhuma delegação inicial. Plano: detectar clones exatos, filtrar resultados por identidade/domínio, preservar erros HTTP do GitHub, orientar recuperação e delegação com base em arquivos existentes. Validar regressões antes de implantar; preservar missão ativa.
