@@ -13,7 +13,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"chainartex/internal/evm"
@@ -40,6 +39,12 @@ A CADA TURNO, responda ESTRITAMENTE com UM único objeto JSON válido (você tam
   "args": { ... }
 }
 
+=== CAMPANHA COOPERATIVA ===
+Você coordena tarefas persistidas. Em spawn_worker_squad, pode informar role=explorer (mapear dependências), modeler (formular hipótese falsificável), experimenter (testar e reunir evidências), e parent_id para ligar uma nova tarefa à pista ou tarefa anterior. Todos os intents válidos ficam na fila; no máximo 3 executam simultaneamente.
+"resume_worker_quests": {} executa tarefas queued já salvas.
+"retry_quest": {"quest_id":"...","reason":"novo experimento ou dependência resolvida"} recoloca uma tarefa inconclusiva na fila; depois use resume_worker_quests.
+"defer_quest": {"quest_id":"...","reason":"limitação concreta"} adia uma tarefa sem apagá-la; explique a limitação no resumo.
+Papéis cooperam: explorador identifica fronteiras, modelador formula teste, experimentador executa, juiz independente revisa no fechamento. Pistas não são provas. Repasse fatos e perguntas para o próximo papel usando parent_id e focus.
 === FERRAMENTAS AUTÔNOMAS ===
 [PESQUISA LIVRE, DOCUMENTAÇÃO, ON-CHAIN & GITHUB]
 31. "search_web": {"query": "nome do protocolo contratos oficiais"} — Pesquisa pública na web; refine a consulta conforme os resultados.
@@ -93,6 +98,12 @@ MODO CAÇA CONTÍNUA (opcional, somente quando o operador seleciona esse modo):
 // runUnifiedAutonomousAgent gives the Planner full autonomous control including spawning a 3-worker concurrent ARTEX squad,
 // Hunt-Until-Critical continuous creative campaigns, Auto-Invariant Fuzzing, Inline PoC-Prover, and live user steering.
 func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.AuditSession, client *llm.Client) {
+	if err := e.store.RecoverQuests(sess.ID); err != nil {
+		sess.Status = graph.AuditFailed
+		sess.Summary = "Falha ao recuperar fila cooperativa: " + err.Error()
+		_ = e.store.UpdateAudit(sess)
+		return
+	}
 	huntMode := e.isHuntMode(sess.ID)
 	if huntMode {
 		sess.MaxTurns, sess.MaxTokenBudget = 0, 0
@@ -218,6 +229,9 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 
 		// The client builds a bounded API view and reuses per-run summaries.
 		compressed := append([]llm.Message(nil), history...)
+		if brief := e.questBrief(sess.ID); brief != "" {
+			compressed = append(compressed, llm.Message{Role: "user", Content: brief})
+		}
 		resp, err := client.ChatHistory(ctx, compressed)
 		if err != nil {
 			if resp.TokensUsed > 0 {
@@ -702,6 +716,18 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 				obs = sb.String()
 				_, _ = e.postChat(sess.ID, "tool", "static", "tool_card", fmt.Sprintf("Builtin Economic Scan → %d sinais", len(sFindings)), truncateText(obs, 1600), nil)
 
+			case "resume_worker_quests":
+				obs, _, _ = e.runPendingQuests(ctx, &sess, guard)
+			case "retry_quest", "defer_quest":
+				action := "retry"
+				if step.Action == "defer_quest" {
+					action = "defer"
+				}
+				if err := e.store.ResolveQuest(sess.ID, strArg(step.Args, "quest_id"), action, strArg(step.Args, "reason")); err != nil {
+					obs = "Não foi possível atualizar tarefa: " + err.Error()
+				} else {
+					obs = "Tarefa atualizada." + e.questBrief(sess.ID)
+				}
 			case "spawn_worker_squad":
 				sub := strArg(step.Args, "subdir")
 				squadDir := workDir
@@ -715,7 +741,7 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 				discardedCount += dAdd
 				obs = squadObs
 				_, _ = e.postChat(sess.ID, "tool", "planner", "tool_card",
-					fmt.Sprintf("Squad de 3 Workers Concluído (+%d achados, +%d descartados)", cAdd, dAdd),
+					fmt.Sprintf("Equipe concluiu a rodada (+%d candidatos, +%d descartes)", cAdd, dAdd),
 					truncateText(obs, 1600), nil)
 
 			case "read_code":
@@ -1062,6 +1088,21 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 				_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "Structured Evidence Query", truncateText(obs, 1600), nil)
 
 			case "finish":
+				if quests, qErr := e.store.ListQuests(sess.ID); qErr != nil {
+					obs = "Não consegui verificar as tarefas pendentes: " + qErr.Error()
+					break
+				} else {
+					pending := false
+					for _, q := range quests {
+						if q.Status == "queued" || q.Status == "investigating" || q.Status == "retryable" {
+							pending = true
+						}
+					}
+					if pending {
+						obs = "Há tarefas pendentes. Use resume_worker_quests, retry_quest ou defer_quest com motivo antes de concluir." + e.questBrief(sess.ID)
+						break
+					}
+				}
 				if hints := guard.DrainUserHints(); len(hints) > 0 {
 					history = appendLiveUserHints(history, hints)
 					continue
@@ -1123,7 +1164,7 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 			passiveTurns++
 		}
 
-		combinedObs := strings.Join(turnObservations, "\n\n---\n\n")
+		combinedObs := strings.Join(turnObservations, "\n\n---\n\n") + e.questBrief(sess.ID)
 		// Anti-Stagnation Creative Pivot Trigger: if the agent spends 5+ consecutive turns on basic passive reading/terminal commands
 		// in an active vulnerability hunt without running an EVM experiment or creative mutation, inject a non-linear creative pivot prompt
 		// (without making an extra LLM call inside the loop).
@@ -1152,6 +1193,19 @@ complete:
 	if completionStatus == graph.AuditCompleted && !guard.StopRequested() && ctx.Err() == nil {
 		_, approvedFindings, refutedFindings, judgeSection = e.RunFinalVerificationAndJudgePhase(ctx, &sess, workDir, client, guard)
 	}
+	e.syncQuestReviews(sess.ID)
+	if qs, err := e.store.ListQuests(sess.ID); err == nil {
+		var limitations []string
+		for _, q := range qs {
+			if q.Status == "deferred" || q.Status == "retryable" || q.Status == "queued" || q.Status == "evidence_ready" {
+				limitations = append(limitations, fmt.Sprintf("- %s: %s (%s)", q.Title, q.Result, q.Status))
+			}
+		}
+		if len(limitations) > 0 {
+			finalSummary += "\n\n### Pendências e limites da investigação\n" + strings.Join(limitations, "\n")
+		}
+	}
+
 	ExtractAndStoreMissionLessons(e.store, sess, workDir)
 	if guard.StopRequested() || ctx.Err() != nil {
 		completionStatus = graph.AuditPaused
@@ -1208,120 +1262,6 @@ complete:
 }
 
 // toolSpawnWorkerSquad launches up to 3 concurrent specialist workers (ARTEX pool) in parallel on the target directory.
-func (e *Engine) toolSpawnWorkerSquad(
-	ctx context.Context,
-	sess *graph.AuditSession,
-	goalID string,
-	squadDir string,
-	args map[string]any,
-	client *llm.Client,
-	guard *ExecutionGuard,
-) (string, int, int) {
-	rawIntents, ok := args["intents"].([]any)
-	if !ok || len(rawIntents) == 0 {
-		return "Erro: passe um array 'intents' com 1 a 3 objetos {title, file, focus, category}.", 0, 0
-	}
-
-	files, _ := evm.LoadSolidityFiles(squadDir)
-	contracts, aNodes, _ := evm.BuildProtocolGraph(sess.ID, files)
-	assetByID := map[string]graph.AssetNode{}
-	assetByFile := map[string]graph.AssetNode{}
-	for _, n := range aNodes {
-		assetByID[n.ID] = n
-		if n.FilePath != "" {
-			assetByFile[n.FilePath] = n
-		}
-	}
-
-	var intents []WorkerIntent
-	for _, item := range rawIntents {
-		if len(intents) >= 5 {
-			break
-		}
-		m, ok := item.(map[string]any)
-		if !ok {
-			continue
-		}
-		title := strArg(m, "title")
-		file := strArg(m, "file")
-		focus := strArg(m, "focus")
-		cat := strArg(m, "category")
-		if cat == "" {
-			cat = "economic"
-		}
-		anchorID := ""
-		if a, ok := assetByFile[file]; ok {
-			anchorID = a.ID
-		} else {
-			// Try suffix match for convenience (e.g., "contracts/pool/VPool.sol" vs "VPool.sol")
-			for fp, a := range assetByFile {
-				if strings.HasSuffix(fp, file) || strings.HasSuffix(file, fp) {
-					anchorID = a.ID
-					break
-				}
-			}
-		}
-		if title == "" {
-			title = "Audit " + file
-		}
-		intentID := uuid.NewString()
-		wIntent := WorkerIntent{
-			ID:            intentID,
-			AnchorAssetID: anchorID,
-			Title:         title,
-			Focus:         fmt.Sprintf("Arquivo alvo: %s. %s", file, focus),
-			Category:      cat,
-		}
-		_ = e.store.UpsertExplorationNode(graph.ExplorationNode{
-			ID: intentID, AuditID: sess.ID, ParentID: goalID, AnchorAssetID: anchorID,
-			Worker: "planner", Kind: "intent", Title: title, Description: wIntent.Focus,
-			Status: "running", Severity: "info", Category: cat, Confidence: 0.75,
-		})
-		_ = e.store.UpsertExplorationEdge(graph.ExplorationEdge{
-			ID: uuid.NewString(), AuditID: sess.ID, FromID: goalID, ToID: intentID, Relation: "spawns",
-		})
-		intents = append(intents, wIntent)
-	}
-
-	if len(intents) == 0 {
-		return "Nenhum intent válido fornecido para o Squad.", 0, 0
-	}
-
-	_, _ = e.postChat(sess.ID, "system", "planner", "tool_card",
-		fmt.Sprintf("Despachando Squad Paralelo (%d Workers Concorrentes)", len(intents)),
-		fmt.Sprintf("Executando %d workers em paralelo sobre `%s` com contexto cirúrgico...", len(intents), squadDir),
-		nil,
-	)
-
-	var wg sync.WaitGroup
-	var mu sync.Mutex
-	totalConfirmed := 0
-	totalDiscarded := 0
-	var summaryLines []string
-
-	workerClient := e.fastClientForSession(*sess)
-	for i, intent := range intents {
-		wName := fmt.Sprintf("worker-%d", i+1)
-		wg.Add(1)
-		go func(name string, in WorkerIntent) {
-			defer wg.Done()
-			st := e.runAnchoredWorker(ctx, sess, squadDir, workerClient, guard, name, in, assetByID, files, contracts)
-			mu.Lock()
-			totalConfirmed += st.confirmed
-			totalDiscarded += st.discarded
-			summaryLines = append(summaryLines, fmt.Sprintf("- %s (%s): confirmed=%d, discarded=%d, facts=%d, hints=%d, foundry=%d",
-				name, in.Title, st.confirmed, st.discarded, st.facts, st.hints, st.foundryRuns))
-			mu.Unlock()
-		}(wName, intent)
-	}
-	wg.Wait()
-	sess.TokensUsed = guard.TokensUsed()
-	_ = e.store.UpdateAudit(*sess)
-
-	return fmt.Sprintf("Squad de %d workers finalizou!\n%s\n\nRevise o Exploration Graph ou aprofunde qualquer hint/achado antes de chamar finish.",
-		len(intents), strings.Join(summaryLines, "\n")), totalConfirmed, totalDiscarded
-}
-
 func (e *Engine) toolCastCall(ctx context.Context, addr, sig string, args []string, rpcURL string) string {
 	castBin := "cast"
 	if e.cfg.FoundryBinDir != "" {

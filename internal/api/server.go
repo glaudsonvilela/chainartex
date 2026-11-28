@@ -56,6 +56,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/audits/{id}/chat", s.handleAuditChat)
 	s.mux.HandleFunc("GET /api/audits/{id}/stream", s.handleStreamAudit)
 	s.mux.HandleFunc("GET /api/audits/{id}/activity", s.handleLLMActivity)
+	s.mux.HandleFunc("GET /api/audits/{id}/campaign", s.handleCampaign)
 	s.mux.HandleFunc("POST /api/audits/{id}/approve", s.handleApproveAudit)
 	s.mux.HandleFunc("POST /api/audits/{id}/stop", s.handleStopAudit)
 	s.mux.HandleFunc("POST /api/audits/{id}/continue", s.handleContinueAudit)
@@ -447,4 +448,13 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeErr(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+func (s *Server) handleCampaign(w http.ResponseWriter, r *http.Request) {
+	view, err := s.engine.Campaign(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
 }

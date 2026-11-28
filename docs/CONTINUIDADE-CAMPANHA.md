@@ -7,7 +7,7 @@ Implementar melhorias no motor de descobertas, missões cooperativas com progres
 ## Estado atual
 
 - Base: `a41d448` em `main`, repositório `glaudsonvilela/chainartex`.
-- Etapa atual: **1 concluída — próxima etapa: fila cooperativa persistente**.
+- Etapa atual: **2 concluída — próxima etapa: comunicação e interface**.
 - Fonte de produção: `/opt/chainartex` na VM `sherlock-v62`.
 - Checkout de desenvolvimento: `/mnt/sherlock-ssd/chainartex`.
 - Produção ainda não alterada por esta campanha.
@@ -16,7 +16,7 @@ Implementar melhorias no motor de descobertas, missões cooperativas com progres
 
 - [x] 0. Registrar este documento antes de alterar o código.
 - [x] 1. Corrigir provas, cobertura, fechamento e memória; adicionar regressões.
-- [ ] 2. Persistir missões cooperativas, fila sem perda, deduplicação e recuperação; integrar workers.
+- [x] 2. Persistir missões cooperativas, fila sem perda, deduplicação e recuperação; integrar workers.
 - [ ] 3. Expor progresso compreensível e quadro de campanha na interface; detalhes técnicos expansíveis.
 - [ ] 4. Executar testes, build e smoke tests; implantar com backup e verificar serviços.
 
@@ -58,3 +58,9 @@ Implementar etapa 1 em `internal/agent/verifier.go`, `internal/evm/coverage.go`,
 Regressões de conclusão pendente, rótulo sem prova, comentário/asserção trivial e cobertura de teste reprovado agora passam. Candidatos têm status próprio; juiz final promove aprovados. Memória extraída após revisão e revoga conclusões derivadas antigas; falha genérica de teste não vira anomalia aprendida. `go test ./...` passou em 28/11/2026. Verificação léxica reduz falsos vínculos, mas não substitui revisão semântica independente. Produção permanece intacta.
 
 Próxima ação: implementar quests persistentes e recuperação, integrar squad e ferramentas de retomar/adiar, adicionar API de campanha.
+
+## Entrega da etapa 2
+
+Fila SQLite com claim atômico por proprietário, deduplicação por missão/alvo/experimento e recuperação após interrupção sob exclusão do ciclo de vida. Limite de três workers concorrentes não descarta tarefas excedentes. Explorer repassa pistas ao modeler, que repassa ao experimenter; juiz independente encerra a cadeia. `retry_quest`, `defer_quest` e `resume_worker_quests` expõem as decisões. API GET `/api/audits/{id}/campaign` mostra pendências e pontos calculados a partir da revisão atual; revoga crédito refutado. Pontos iniciais: 10 por achado com prova vinculada e juiz aprovado, 3 por candidato refutado pelo juiz; nenhuma pontuação por descarte textual do worker.
+
+Testes passaram: armazenamento concorrente/reabertura/retomada com nove tarefas e integração de oito tarefas mais dois repasses cooperativos; ambos com `-race`. Suítes agent/storage/api passaram. Próxima ação: integrar mensagens simples e painel de campanha no frontend; ainda não implantado.

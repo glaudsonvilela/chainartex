@@ -212,7 +212,7 @@ func (s *Store) migrate() error {
 	CREATE INDEX IF NOT EXISTS idx_lessons_pattern ON adversarial_lessons(pattern_key);
 	CREATE INDEX IF NOT EXISTS idx_lessons_type ON adversarial_lessons(lesson_type);
 	`
-	_, err := s.db.Exec(schema)
+	_, err := s.db.Exec(schema + questSchema)
 	if err != nil {
 		return err
 	}

@@ -357,6 +357,26 @@ func (e *Engine) runAnchoredWorker(
 	// Surgical anchored context: only the target asset + its file path + intent focus
 	var prompt strings.Builder
 	prompt.WriteString(fmt.Sprintf("INTENT ATRIBUÍDO (%s):\n", workerName))
+	prompt.WriteString("PAPÉIS: explorer mapeia fronteiras e emite fatos/pistas; modeler formula hipótese e experimento falsificável; experimenter executa testes. Preserve dúvidas; um resultado sem prova independente continua candidato.\n")
+	if snap, err := e.store.GetAuditSnapshot(sess.ID); err == nil {
+		count := 0
+		parentID := ""
+		for _, n := range snap.ExplorationNodes {
+			if n.ID == intent.ID {
+				parentID = n.ParentID
+			}
+		}
+		for i := len(snap.ExplorationNodes) - 1; i >= 0 && count < 12; i-- {
+			n := snap.ExplorationNodes[i]
+			if n.ID == intent.ID || n.ParentID == intent.ID || (parentID != "" && n.ParentID == parentID) || (n.AnchorAssetID != "" && n.AnchorAssetID == intent.AnchorAssetID) {
+				if n.Kind == "hint" || n.Kind == "fact" || n.Kind == "discarded" {
+					fmt.Fprintf(&prompt, "Evidência compartilhada [%s/%s] %s: %s\n", n.Kind, n.Status, n.Title, truncateText(n.Description, 400))
+					count++
+				}
+			}
+		}
+	}
+
 	prompt.WriteString(fmt.Sprintf("- Título: %s\n- Categoria: %s\n- Foco: %s\n", intent.Title, intent.Category, intent.Focus))
 	if anchor.ID != "" {
 		prompt.WriteString(fmt.Sprintf("- Anchor Asset: %s (%s) em %s:%d\n", anchor.Name, anchor.Type, anchor.FilePath, anchor.Line))
@@ -545,6 +565,9 @@ func (e *Engine) runAnchoredWorker(
 				break
 			}
 			st.facts++
+			if strings.HasPrefix(workerName, "explorer-") || strings.HasPrefix(workerName, "modeler-") {
+				finishedIntent = true
+			}
 			fID := uuid.NewString()
 			_ = e.store.UpsertExplorationNode(graph.ExplorationNode{
 				ID:            fID,
@@ -572,6 +595,9 @@ func (e *Engine) runAnchoredWorker(
 				break
 			}
 			st.hints++
+			if strings.HasPrefix(workerName, "explorer-") || strings.HasPrefix(workerName, "modeler-") {
+				finishedIntent = true
+			}
 			hID := uuid.NewString()
 			_ = e.store.UpsertExplorationNode(graph.ExplorationNode{
 				ID:            hID,
@@ -803,10 +829,20 @@ func (e *Engine) runAnchoredWorker(
 		_ = e.store.UpsertExplorationEdge(graph.ExplorationEdge{ID: uuid.NewString(), AuditID: sess.ID, FromID: intent.ID, ToID: fID, Relation: "yields"})
 	}
 
+	parentID := ""
+	if snap, err := e.store.GetAuditSnapshot(sess.ID); err == nil {
+		for _, n := range snap.ExplorationNodes {
+			if n.ID == intent.ID {
+				parentID = n.ParentID
+				break
+			}
+		}
+	}
 	// Mark intent completed or needing reallocation
 	_ = e.store.UpsertExplorationNode(graph.ExplorationNode{
 		ID:            intent.ID,
 		AuditID:       sess.ID,
+		ParentID:      parentID,
 		AnchorAssetID: intent.AnchorAssetID,
 		Worker:        workerName,
 		Kind:          "intent",

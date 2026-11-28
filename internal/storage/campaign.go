@@ -1,0 +1,131 @@
+package storage
+
+import (
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"fmt"
+	"strings"
+	"time"
+
+	"chainartex/internal/graph"
+)
+
+const questSchema = `CREATE TABLE IF NOT EXISTS campaign_quests (
+ id TEXT PRIMARY KEY, audit_id TEXT NOT NULL REFERENCES audits(id) ON DELETE CASCADE,
+ parent_id TEXT NOT NULL, target_dir TEXT NOT NULL, file TEXT NOT NULL,
+ title TEXT NOT NULL, focus TEXT NOT NULL, category TEXT NOT NULL, role TEXT NOT NULL,
+ status TEXT NOT NULL DEFAULT 'queued', attempts INTEGER NOT NULL DEFAULT 0,
+ owner TEXT NOT NULL DEFAULT '', result TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL
+); CREATE INDEX IF NOT EXISTS idx_quests_queue ON campaign_quests(audit_id,status,attempts,updated_at);`
+
+func (s *Store) EnqueueQuest(q graph.Quest) (string, error) {
+	normalize := func(v string) string { return strings.Join(strings.Fields(strings.ToLower(v)), " ") }
+	// Scope deduplication to the mission and repository, retaining the original
+	// identity across retries; a changed experiment can be queued separately.
+	key := q.AuditID + "\x00" + q.TargetDir + "\x00" + q.File + "\x00" + normalize(q.Focus)
+	if strings.TrimSpace(q.Focus) == "" {
+		key += "\x00" + normalize(q.Title)
+	}
+	sum := sha256.Sum256([]byte(key))
+	id := "quest-" + hex.EncodeToString(sum[:16])
+	_, err := s.db.Exec(`INSERT OR IGNORE INTO campaign_quests(id,audit_id,parent_id,target_dir,file,title,focus,category,role,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`, id, q.AuditID, q.ParentID, q.TargetDir, q.File, q.Title, q.Focus, q.Category, q.Role, time.Now().UTC().Format(time.RFC3339Nano))
+	return id, err
+}
+
+const questColumns = `id,audit_id,parent_id,target_dir,file,title,focus,category,role,status,attempts,owner,result,updated_at`
+
+func scanQuest(row interface{ Scan(...any) error }) (q graph.Quest, err error) {
+	err = row.Scan(&q.ID, &q.AuditID, &q.ParentID, &q.TargetDir, &q.File, &q.Title, &q.Focus, &q.Category, &q.Role, &q.Status, &q.Attempts, &q.Owner, &q.Result, &q.UpdatedAt)
+	return
+}
+func (s *Store) ListQuests(auditID string) ([]graph.Quest, error) {
+	rows, err := s.db.Query(`SELECT `+questColumns+` FROM campaign_quests WHERE audit_id=? ORDER BY updated_at,id`, auditID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []graph.Quest{}
+	for rows.Next() {
+		q, err := scanQuest(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, q)
+	}
+	return out, rows.Err()
+}
+
+// ClaimQuest is a single atomic SQLite statement. One owner gets each queued task.
+// Ownership is released after a worker completes, or by lifecycle recovery after
+// all workers of the previous mission run have stopped (no wall-clock expiry race).
+func (s *Store) ClaimQuest(auditID, owner string) (graph.Quest, error) {
+	return scanQuest(s.db.QueryRow(`UPDATE campaign_quests SET status='investigating',owner=?,attempts=attempts+1,updated_at=? WHERE id=(SELECT id FROM campaign_quests WHERE audit_id=? AND status='queued' ORDER BY attempts,updated_at,id LIMIT 1) AND status='queued' RETURNING `+questColumns, owner, time.Now().UTC().Format(time.RFC3339Nano), auditID))
+}
+func (s *Store) FinishQuest(id, owner, status, result string) error {
+	switch status {
+	case "evidence_ready", "refuted", "retryable", "handed_off":
+	default:
+		return fmt.Errorf("invalid worker result: %s", status)
+	}
+	res, err := s.db.Exec(`UPDATE campaign_quests SET status=?,result=?,owner='',updated_at=? WHERE id=? AND owner=? AND status='investigating'`, status, result, time.Now().UTC().Format(time.RFC3339Nano), id, owner)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n != 1 {
+		return fmt.Errorf("quest ownership lost: %s", id)
+	}
+	return nil
+}
+
+// RecoverQuests is called only after the engine has exclusive lifecycle ownership
+// of this audit. Already concluded tasks and retryable failures remain untouched.
+func (s *Store) RecoverQuests(auditID string) error {
+	_, err := s.db.Exec(`UPDATE campaign_quests SET status='queued',owner='',result='Retomada após interrupção; evidências anteriores preservadas.',updated_at=? WHERE audit_id=? AND status='investigating'`, time.Now().UTC().Format(time.RFC3339Nano), auditID)
+	return err
+}
+func (s *Store) ResolveQuest(auditID, id, action, reason string) error {
+	if strings.TrimSpace(reason) == "" {
+		return fmt.Errorf("informe o motivo e o próximo experimento ou a limitação")
+	}
+	status := "queued"
+	if action == "defer" {
+		status = "deferred"
+	} else if action != "retry" {
+		return fmt.Errorf("ação inválida")
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`UPDATE campaign_quests SET status=?,result=?,updated_at=? WHERE audit_id=? AND id=? AND status IN ('retryable','deferred','queued','refuted')`, status, reason, time.Now().UTC().Format(time.RFC3339Nano), auditID, id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n != 1 {
+		return sql.ErrNoRows
+	}
+	nodeStatus := "queued"
+	if status == "deferred" {
+		nodeStatus = "deferred"
+	}
+	if _, err = tx.Exec(`UPDATE exploration_nodes SET status=?,updated_at=? WHERE audit_id=? AND id=? AND kind='intent'`, nodeStatus, time.Now().UTC().Format(time.RFC3339Nano), auditID, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+func (s *Store) ReviewQuest(auditID, id, status string) error {
+	if status != "validated" && status != "refuted" && status != "evidence_ready" {
+		return fmt.Errorf("invalid review state")
+	}
+	_, err := s.db.Exec(`UPDATE campaign_quests SET status=?,updated_at=? WHERE audit_id=? AND id=? AND status IN ('evidence_ready','validated','refuted')`, status, time.Now().UTC().Format(time.RFC3339Nano), auditID, id)
+	return err
+}
+
+func (s *Store) SetIntentStatus(auditID, id, status string) error {
+	_, err := s.db.Exec(`UPDATE exploration_nodes SET status=?,updated_at=? WHERE audit_id=? AND id=? AND kind='intent'`, status, time.Now().UTC().Format(time.RFC3339Nano), auditID, id)
+	return err
+}
