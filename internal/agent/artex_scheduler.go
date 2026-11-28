@@ -293,7 +293,7 @@ func (e *Engine) runArtexDualGraphScheduler(ctx context.Context, sess graph.Audi
 	// Final Consolidation
 	if finalSummary == "" {
 		finalSummary = fmt.Sprintf(
-			"Ciclo ARTEX Dual-Graph concluído (%d turnos, %d tokens): %d achados provados, %d hipóteses descartadas, %d facts, %d hints cross-contract, %d provas Foundry.",
+			"Ciclo ARTEX Dual-Graph concluído (%d turnos, %d tokens): %d candidatos registrados (sujeitos à revisão), %d hipóteses descartadas, %d facts, %d hints cross-contract, %d provas Foundry.",
 			sess.CurrentTurn, sess.TokensUsed, confirmedTotal, discardedTotal, factsTotal, hintsTotal, foundryRunsTotal,
 		)
 	}
@@ -323,7 +323,7 @@ func (e *Engine) runArtexDualGraphScheduler(ctx context.Context, sess graph.Audi
 	_ = e.store.UpdateAudit(sess)
 
 	_, _ = e.postChat(sess.ID, "assistant", "remediation", "summary",
-		fmt.Sprintf("Auditoria ARTEX Concluída (%d achados confirmados | %d descartados)", confirmedTotal, discardedTotal),
+		fmt.Sprintf("Auditoria ARTEX Concluída (%d candidatos registrados | %d descartados)", confirmedTotal, discardedTotal),
 		finalSummary, nil)
 }
 

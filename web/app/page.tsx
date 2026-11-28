@@ -618,7 +618,7 @@ export default function ArtexWeb3Console() {
   const coveredAssetIDs = useMemo(() => {
     const s = new Set<string>();
     for (const n of snapshot?.exploration_nodes || []) {
-      if (n.anchor_asset_id) s.add(n.anchor_asset_id);
+      if (n.anchor_asset_id && n.kind === "finding" && n.status === "confirmed" && n.evidence?.judge_approved === true && n.evidence?.proof_status === "VERIFIED-POC") s.add(n.anchor_asset_id);
     }
     return s;
   }, [snapshot]);
@@ -634,7 +634,7 @@ export default function ArtexWeb3Console() {
       covered: coveredAssetIDs.has(n.id),
       details: {
         type: n.type,
-        covered: coveredAssetIDs.has(n.id) ? "YES" : "UNTESTED",
+        covered: coveredAssetIDs.has(n.id) ? "Evidência revisada" : "Sem evidência revisada",
         file: n.file_path,
         line: n.line,
         ...(n.metadata || {}),
@@ -682,18 +682,12 @@ export default function ArtexWeb3Console() {
   );
 
   const workerStatus = useMemo(() => {
-    const msgs = snapshot?.messages || [];
-    const recent = msgs.slice(-6).map((m) => m.agent);
+    const nodes = snapshot?.exploration_nodes || [];
     const isRun = snapshot?.session.status === "running";
+    const roles = [{id:"explorer",name:"Explorador"},{id:"modeler",name:"Modelador"},{id:"experimenter",name:"Experimentador"}];
     return [
-      { id: "planner", name: "Planner (Kimi)", active: isRun && recent.includes("planner") },
-      { id: "worker-1", name: "Worker-1 (12 steps)", active: isRun && recent.includes("worker-1") },
-      { id: "worker-2", name: "Worker-2 (12 steps)", active: isRun && recent.includes("worker-2") },
-      { id: "worker-3", name: "Worker-3 (12 steps)", active: isRun && recent.includes("worker-3") },
-      { id: "worker-4", name: "Worker-4 (12 steps)", active: isRun && recent.includes("worker-4") },
-      { id: "worker-5", name: "Worker-5 (12 steps)", active: isRun && recent.includes("worker-5") },
-      { id: "recon", name: "Recon / On-Chain", active: isRun && recent.includes("recon") },
-      { id: "static", name: "Static / Heimdall", active: isRun && recent.includes("static") },
+      { id: "planner", name: "Coordenador da missão", active: isRun },
+      ...roles.map(role=>({...role,active:isRun && nodes.some(n=>n.kind==="intent"&&n.status==="running"&&n.worker.startsWith(role.id+"-"))})),
     ];
   }, [snapshot]);
 
@@ -1111,7 +1105,7 @@ export default function ArtexWeb3Console() {
                         }}
                       >
                         <span style={{ fontSize: 12, fontWeight: 500 }}>{w.name}</span>
-                        <span className={`pill ${w.active ? "pill-green pulse" : "pill-zinc"}`}>{w.active ? "ACTIVE" : "IDLE"}</span>
+                        <span className={`pill ${w.active ? "pill-green pulse" : "pill-zinc"}`}>{w.active ? "EM ANDAMENTO" : "AGUARDANDO"}</span>
                       </div>
                     ))}
                   </div>

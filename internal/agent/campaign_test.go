@@ -76,3 +76,49 @@ func TestCampaignSquadPreservesAllQuestsAndHandsOff(t *testing.T) {
 		t.Fatal(why)
 	}
 }
+
+func TestCampaignCreditNeedsBindingReviewAndIsRevocable(t *testing.T) {
+	s, err := storage.Open(filepath.Join(t.TempDir(), "score.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err = s.CreateAudit(graph.AuditSession{ID: "score", Name: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	e := NewEngine(config.Load(), s)
+	run := graph.ExplorationNode{ID: "run", AuditID: "score", Kind: "invariant_run", Evidence: map[string]any{"compiled": true, "passed": true, "solidity_code": "contract TestVault { function testCheck() public { Vault v = new Vault(); assertEq(v.balance(), 0); } }"}}
+	if err = s.UpsertExplorationNode(run); err != nil {
+		t.Fatal(err)
+	}
+	finding := graph.ExplorationNode{ID: "f", AuditID: "score", Kind: "finding", Status: "confirmed", Evidence: map[string]any{"judge_approved": true, "judge_available": true, "poc_run_id": "run", "file": "Vault.sol", "proof_status": "VERIFIED-POC"}}
+	if err = s.UpsertExplorationNode(finding); err != nil {
+		t.Fatal(err)
+	}
+	view, _ := e.Campaign("score")
+	if view.TeamPoints != 10 {
+		t.Fatalf("expected reviewed credit: %+v", view)
+	}
+	dup := finding
+	dup.ID = "dup"
+	if err = s.UpsertExplorationNode(dup); err != nil {
+		t.Fatal(err)
+	}
+	view, _ = e.Campaign("score")
+	if view.TeamPoints != 10 {
+		t.Fatal("same execution rewarded twice")
+	}
+	run.Evidence["passed"] = false
+	_ = s.UpsertExplorationNode(run)
+	view, _ = e.Campaign("score")
+	if view.TeamPoints != 0 {
+		t.Fatal("invalidated evidence retained credit")
+	}
+	finding.Status = "refuted_by_judge"
+	finding.Evidence["judge_approved"] = false
+	_ = s.UpsertExplorationNode(finding)
+	view, _ = e.Campaign("score")
+	if view.TeamPoints != 3 || view.Validated != 0 {
+		t.Fatal("review revocation not reflected")
+	}
+}

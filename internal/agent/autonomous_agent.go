@@ -665,8 +665,15 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 				if targetNode == nil {
 					obs = "finding_id não encontrado: " + fID
 				} else {
-					verdict, jTok := RunLLMJudgeReview(ctx, client, *targetNode)
-					guard.Consume(0, jTok)
+					hasPoC, bindingReason, bindingMeta := ValidatePoCExecutionBinding(snap, evidenceString(targetNode.Evidence, "poc_run_id"), targetNode.ParentID, evidenceString(targetNode.Evidence, "file"), evidenceString(targetNode.Evidence, "function"), targetNode.Title)
+					if targetNode.Evidence == nil {
+						targetNode.Evidence = map[string]any{}
+					}
+					for k, v := range bindingMeta {
+						targetNode.Evidence[k] = v
+					}
+					verdict, jTok := RunLLMJudgeReviewWithContext(ctx, client, *targetNode, "", bindingReason, hasPoC)
+					guard.ConsumeVerificationTokens(jTok)
 					targetNode.Severity = verdict.CalibratedSeverity
 					targetNode.Confidence = verdict.Confidence
 					if targetNode.Evidence == nil {
@@ -675,10 +682,24 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 					targetNode.Evidence["proof_status"] = verdict.ProofStatus
 					targetNode.Evidence["economic_feasibility"] = verdict.EconomicFeasibility
 					targetNode.Evidence["judge_critique"] = verdict.Critique
+					targetNode.Evidence["judge_approved"] = verdict.Approved
+					targetNode.Evidence["judge_available"] = verdict.JudgeAvailable
+					reviewState := "pending"
+					if !verdict.JudgeAvailable {
+						targetNode.Status = "review_unavailable"
+					} else if !verdict.Approved {
+						targetNode.Status = "refuted_by_judge"
+						reviewState = "refuted"
+					} else {
+						targetNode.Status = "confirmed"
+						if hasPoC {
+							reviewState = "validated"
+						}
+					}
 					_ = e.store.UpsertExplorationNode(*targetNode)
 					obs = fmt.Sprintf("Veredito do Juiz Econômico: approved=%v | severity=%s | proof=%s | viabilidade=%s | crítica=%s",
 						verdict.Approved, verdict.CalibratedSeverity, verdict.ProofStatus, verdict.EconomicFeasibility, verdict.Critique)
-					_, _ = e.postChat(sess.ID, "tool", "remediation", "tool_card", fmt.Sprintf("Judge Review → [%s | %s]", strings.ToUpper(verdict.CalibratedSeverity), verdict.ProofStatus), obs, nil)
+					_, _ = e.postChat(sess.ID, "tool", "remediation", "tool_card", fmt.Sprintf("Judge Review → [%s | %s]", strings.ToUpper(verdict.CalibratedSeverity), verdict.ProofStatus), obs, map[string]any{"review_state": reviewState, "finding_id": targetNode.ID})
 				}
 
 			case "list_files":

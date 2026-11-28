@@ -36,6 +36,7 @@ func (e *Engine) Campaign(auditID string) (CampaignView, error) {
 		return CampaignView{}, err
 	}
 	v := CampaignView{Quests: quests, Next: "Aguardando a próxima tarefa ou orientação."}
+	credited := map[string]bool{}
 	// Recompute credit from the latest review, so refutations revoke earlier credit.
 	for _, n := range snap.ExplorationNodes {
 		if n.Kind != "finding" {
@@ -44,6 +45,11 @@ func (e *Engine) Campaign(auditID string) (CampaignView, error) {
 		if n.Status == "confirmed" && boolFromEvidence(n.Evidence, "judge_approved") {
 			ok, _, _ := ValidatePoCExecutionBinding(snap, evidenceString(n.Evidence, "poc_run_id"), n.ParentID, evidenceString(n.Evidence, "file"), evidenceString(n.Evidence, "function"), n.Title)
 			if ok {
+				key := evidenceString(n.Evidence, "poc_run_id")
+				if credited[key] {
+					continue
+				}
+				credited[key] = true
 				v.Validated++
 				continue
 			}

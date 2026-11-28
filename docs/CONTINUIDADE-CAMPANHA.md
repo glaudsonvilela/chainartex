@@ -70,3 +70,7 @@ Testes passaram: armazenamento concorrente/reabertura/retomada com nove tarefas 
 Cada nova mensagem não humana recebe uma explicação estruturada: etapa, agora, resultado/limitação e próximo passo. Saídas técnicas ficam expansíveis. O executor distingue compilação falha, teste reprovado, teste aprovado e veredito independente. Prompts pedem resumo público curto, sem raciocínio interno detalhado. Frontend inclui quadro da campanha, agentes, repasses, tentativas, pontos e botão para pedir retomada. Histórico antigo é preservado.
 
 `go test ./...` passou; build Next.js/TypeScript e build Go concluídos. Próxima ação: backup e implantação na VM, smoke tests de API/interface, verificar preservação das duas missões existentes e registrar rollback. Nenhuma auditoria nova ou requisição paga foi iniciada para testar.
+
+## Revisão antes da implantação
+
+A revisão acionada diretamente pelo coordenador também revalida o vínculo da prova e grava o veredito. Crédito não duplica uma mesma execução aprovada e é recalculado quando a evidência é invalidada. Teste de revogação adicionado. O mapa não marca uma região como verificada só por receber um intent. Painel lateral mostra os papéis cooperativos atuais e tarefas efetivamente em execução. Suíte Go passou após a revisão.
