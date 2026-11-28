@@ -122,7 +122,7 @@ A missão ativa foi pausada pelo endpoint de parada, preservada e retomada no tu
 
 Limites: filtragem web é heurística; reconhecimento de clone cobre runtime EIP-1167 exato, não todas as variantes. Delegação e escolha correta de ABI/repositório receberam orientação explícita no prompt; não há garantia de obediência do modelo nem benchmark de ganho de descobertas. Explicações técnicas usam método conhecido e trechos identificados das mensagens/saídas, não uma chamada extra de IA. Próxima retomada: conferir manifesto e estado da missão, sem reinstalar esta etapa.
 
-## Equipe com dois modelos e credenciais — em implementação
+## Equipe com dois modelos e credenciais — implantada
 
 Pedido: usar duas chaves NVIDIA da VM para cooperação rápida sem análise rasa; preservar Kimi/max para hipóteses difíceis e revisão. Implementar credencial separada para exploradores Lightning, roteamento por papel, repasse persistente com fonte e limitação, e delegação inicial efetiva baseada em arquivo real. Nunca promover consenso textual a prova. Localização da segunda chave em investigação, sem expor valores. Testes com provedores simulados devem verificar chave/modelo/payload e entrega da pista ao próximo papel antes de ativação real.
 
@@ -135,3 +135,13 @@ Lightning recebe `chat_template_kwargs.enable_thinking=true` e orçamento explí
 Credenciais adicionais localizadas nos perfis de modelos do PostgreSQL do Artex. Somente configurações foram consultadas; conversas não foram lidas. Material secreto permanece na VM, fora do repositório e dos logs.
 
 `go test ./...` e teste `-race` de roteamento/campanha passaram; fixture verifica cabeçalho de autenticação, modelo por papel, parâmetros de raciocínio e entrega da pista ao modeler. Build Go aprovado. Não há benchmark de ganho de descobertas; não foi implementada delegação inicial automática adicional. Implantação desta etapa ainda pendente neste commit.
+
+### Implantação da equipe híbrida concluída
+
+Código `8d9bd45a68a0a50a03cbf9c66bd3c4cfad9e4a85`; release `hybrid-8d9bd45a`; SHA256 `96564ce5158e46c0e75586c9356b97c736cf1c90b54ecf621969a410e8f81f05`. Backup do binário, ambiente, manifesto e SQLite em `/opt/chainartex/backups/hybrid-8d9bd45a`. Manifesto em `/opt/chainartex/deployed-campaign.json`. Esta é a versão corrente; releases anteriores neste documento são histórico.
+
+Uma missão preservada e retomada, observada em `running`, turno 16. API `ok`, uma missão ativa, interface HTTP 200. Ambiente do processo conferido: Kimi K3.1 Pro/max, Lightning nos exploradores, orçamento 16384 e duas chaves distintas carregadas; nenhum valor secreto exibido. O chat do Artex não foi consultado.
+
+Smoke tests reais de inferência com pergunta aritmética simples tiveram sucesso nos dois modelos. Isso valida acesso, não qualidade de investigação nem ganho de desempenho. Comunicação entre papéis e credenciais foi validada com provedor simulado; ainda não se demonstrou ganho em achados reais nem se confirmou um novo achado. A delegação depende do coordenador e dos arquivos disponíveis.
+
+Retomada: conferir este manifesto e estado do serviço antes de qualquer reinstalação. Rollback desta etapa: parar controladamente missões, preservar dados atuais, restaurar `chainartex` no diretório bin, `chainartex.env` em `/etc/chainartex.env` e `manifest.json` no manifesto a partir do backup; reiniciar API e retomar somente as missões antes ativas. Não restaurar SQLite antigo automaticamente.
