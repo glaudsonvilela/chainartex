@@ -7,7 +7,7 @@ Implementar melhorias no motor de descobertas, missões cooperativas com progres
 ## Estado atual
 
 - Base: `a41d448` em `main`, repositório `glaudsonvilela/chainartex`.
-- Etapa atual: **2 concluída — próxima etapa: comunicação e interface**.
+- Etapa atual: **3 concluída — próxima etapa: validação final e implantação**.
 - Fonte de produção: `/opt/chainartex` na VM `sherlock-v62`.
 - Checkout de desenvolvimento: `/mnt/sherlock-ssd/chainartex`.
 - Produção ainda não alterada por esta campanha.
@@ -17,7 +17,7 @@ Implementar melhorias no motor de descobertas, missões cooperativas com progres
 - [x] 0. Registrar este documento antes de alterar o código.
 - [x] 1. Corrigir provas, cobertura, fechamento e memória; adicionar regressões.
 - [x] 2. Persistir missões cooperativas, fila sem perda, deduplicação e recuperação; integrar workers.
-- [ ] 3. Expor progresso compreensível e quadro de campanha na interface; detalhes técnicos expansíveis.
+- [x] 3. Expor progresso compreensível e quadro de campanha na interface; detalhes técnicos expansíveis.
 - [ ] 4. Executar testes, build e smoke tests; implantar com backup e verificar serviços.
 
 Cada commit de etapa deve atualizar este documento e ser publicado no GitHub. Se interrompido, conferir `git status`, `git log`, este arquivo e o estado dos serviços antes de continuar. Nunca sobrescrever alterações externas nem assumir que um commit foi implantado só porque foi publicado.
@@ -64,3 +64,9 @@ Próxima ação: implementar quests persistentes e recuperação, integrar squad
 Fila SQLite com claim atômico por proprietário, deduplicação por missão/alvo/experimento e recuperação após interrupção sob exclusão do ciclo de vida. Limite de três workers concorrentes não descarta tarefas excedentes. Explorer repassa pistas ao modeler, que repassa ao experimenter; juiz independente encerra a cadeia. `retry_quest`, `defer_quest` e `resume_worker_quests` expõem as decisões. API GET `/api/audits/{id}/campaign` mostra pendências e pontos calculados a partir da revisão atual; revoga crédito refutado. Pontos iniciais: 10 por achado com prova vinculada e juiz aprovado, 3 por candidato refutado pelo juiz; nenhuma pontuação por descarte textual do worker.
 
 Testes passaram: armazenamento concorrente/reabertura/retomada com nove tarefas e integração de oito tarefas mais dois repasses cooperativos; ambos com `-race`. Suítes agent/storage/api passaram. Próxima ação: integrar mensagens simples e painel de campanha no frontend; ainda não implantado.
+
+## Entrega da etapa 3
+
+Cada nova mensagem não humana recebe uma explicação estruturada: etapa, agora, resultado/limitação e próximo passo. Saídas técnicas ficam expansíveis. O executor distingue compilação falha, teste reprovado, teste aprovado e veredito independente. Prompts pedem resumo público curto, sem raciocínio interno detalhado. Frontend inclui quadro da campanha, agentes, repasses, tentativas, pontos e botão para pedir retomada. Histórico antigo é preservado.
+
+`go test ./...` passou; build Next.js/TypeScript e build Go concluídos. Próxima ação: backup e implantação na VM, smoke tests de API/interface, verificar preservação das duas missões existentes e registrar rollback. Nenhuma auditoria nova ou requisição paga foi iniciada para testar.

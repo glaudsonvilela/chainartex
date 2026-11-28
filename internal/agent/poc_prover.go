@@ -464,7 +464,13 @@ func (e *Engine) RunFinalVerificationAndJudgePhase(
 		if pocSummary != "" {
 			cardBody += "\n**PoC-Prover:** " + pocSummary
 		}
-		_, _ = e.postChat(sess.ID, "tool", "remediation", "tool_card", cardTitle, cardBody, nil)
+		reviewState := "pending"
+		if verdict.Approved && hasPoC {
+			reviewState = "validated"
+		} else if verdict.JudgeAvailable && !verdict.Approved {
+			reviewState = "refuted"
+		}
+		_, _ = e.postChat(sess.ID, "tool", "remediation", "tool_card", cardTitle, cardBody, map[string]any{"review_state": reviewState, "finding_id": f.ID})
 		sb.WriteString(fmt.Sprintf("- **[%s | %s | %s]** %s (`%s`): %s\n", statusTag, strings.ToUpper(verdict.CalibratedSeverity), verdict.ProofStatus, f.Title, file, verdict.Critique))
 	}
 

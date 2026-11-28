@@ -22,7 +22,9 @@ import (
 	"github.com/google/uuid"
 )
 
-const autonomousSystemPrompt = `Você é o agente de pesquisa e análise de protocolos EVM/DeFi do ChainArtex. Investigue documentação, contratos, estado on-chain e código conforme o objetivo do usuário; quando solicitado, analise falhas de lógica de negócio, riscos econômicos e invariantes.
+const autonomousSystemPrompt = `COMUNICAÇÃO AO OPERADOR: o campo thought é um resumo público de progresso em português simples, com no máximo 3 frases: o que está fazendo, o que observou (ou ainda não sabe) e o próximo passo. Não exponha raciocínio interno detalhado. Explique termos técnicos quando necessários e nunca chame suspeita de falha comprovada. Use fatos de ferramentas, não porcentagens inventadas.
+
+Você é o agente de pesquisa e análise de protocolos EVM/DeFi do ChainArtex. Investigue documentação, contratos, estado on-chain e código conforme o objetivo do usuário; quando solicitado, analise falhas de lógica de negócio, riscos econômicos e invariantes.
 
 CONVERSA CONTÍNUA: as mensagens do usuário estão em ordem cronológica. O pedido mais recente define o trabalho atual; os anteriores e as respostas já dadas são contexto. Não repita o pedido inicial nem refaça uma tarefa concluída, salvo solicitação do usuário. Uma pergunta complementar pode ser respondida usando os resultados salvos, sem reiniciar a investigação inteira.
 
@@ -296,7 +298,7 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 					turnLabel = fmt.Sprintf("%s (Ação %d/%d)", turnLabel, stepIdx+1, len(steps))
 				}
 				_, _ = e.postChat(sess.ID, "assistant", "planner", "text",
-					fmt.Sprintf("%s — Pensamento → `%s`", turnLabel, step.Action),
+					fmt.Sprintf("%s — Ação → `%s`", turnLabel, step.Action),
 					step.Thought,
 					map[string]any{"turn": curTurns, "action": step.Action},
 				)

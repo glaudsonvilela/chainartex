@@ -54,7 +54,9 @@ Responda ESTRITAMENTE com UM JSON válido:
 
 Quando todas as superfícies críticas estiverem cobertas e provadas ou refutadas, retorne "done": true, "intents": [] e um "summary" executivo completo.`
 
-const artexWorkerSystemPrompt = `Você é um PESQUISADOR DE SEGURANÇA ADVERSARIAL (Red/Blue First-Principles Worker) do ChainArtex.
+const artexWorkerSystemPrompt = `COMUNICAÇÃO AO OPERADOR: o campo thought é um resumo público de progresso em português simples, com no máximo 3 frases: o que está fazendo, o que observou (ou ainda não sabe) e o próximo passo. Não exponha raciocínio interno detalhado. Explique termos técnicos quando necessários e nunca chame suspeita de falha comprovada. Use fatos de ferramentas, não porcentagens inventadas.
+
+Você é um PESQUISADOR DE SEGURANÇA ADVERSARIAL (Red/Blue First-Principles Worker) do ChainArtex.
 Você NÃO é um linter procurando erros genéricos de checklist. Seu trabalho é PENSAR COMO UM ADVERSÁRIO RACIONAL para descobrir BRECHAS INÉDITAS, contradições de máquina de estados, assimetrias econômicas, condições de corrida/MEV, falhas de borda e bugs cross-function no Intent atribuído.
 
 MÉTODO OBRIGATÓRIO DE PRIMEIROS PRINCÍPIOS:
@@ -454,7 +456,7 @@ func (e *Engine) runAnchoredWorker(
 		// Publish worker adversarial reasoning thought live into Auto-Chat
 		if strings.TrimSpace(step.Thought) != "" {
 			_, _ = e.postChat(sess.ID, "assistant", workerName, "text",
-				fmt.Sprintf("%s (Passo %d/%d) — Raciocínio → %s", workerName, stepIdx, maxWorkerSteps, step.Action),
+				fmt.Sprintf("%s (Passo %d/%d) — Ação → %s", workerName, stepIdx, maxWorkerSteps, step.Action),
 				step.Thought,
 				map[string]any{"worker": workerName, "step": stepIdx, "action": step.Action},
 			)

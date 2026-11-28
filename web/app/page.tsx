@@ -29,6 +29,8 @@ import {
 import InteractiveGraph, { GraphEdgeItem, GraphNodeItem } from "./components/InteractiveGraph";
 import MarkdownMessage from "./components/MarkdownMessage";
 import LLMActivity from "./components/LLMActivity";
+import CampaignBoard from "./components/CampaignBoard";
+import ProgressMessage, { ProgressExplanation } from "./components/ProgressMessage";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "http://127.0.0.1:8090";
 
@@ -127,7 +129,7 @@ type ExplorationNode = {
   evidence?: Record<string, unknown>;
 };
 type ExplorationEdge = { id: string; from_id: string; to_id: string; relation: string };
-type ChatMessage = { id: number; role: string; agent: string; kind: string; title?: string; content: string; timestamp: string };
+type ChatMessage = { metadata?: { progress?: ProgressExplanation }; id: number; role: string; agent: string; kind: string; title?: string; content: string; timestamp: string };
 type AuditEvent = { id: number; timestamp: string; agent: string; type: string; message: string };
 
 type AuditSnapshot = {
@@ -848,7 +850,7 @@ export default function ArtexWeb3Console() {
               {section === "radar" && "Live EVM Radar — Contratos Recém-Lançados ($1k+ Liquidez)"}
               {section === "exploration_graph" && "Exploration Graph"}
               {section === "asset_graph" && "Asset Graph & Protocol Coverage"}
-              {section === "findings" && "Findings & Proof Ledger"}
+              {section === "findings" && "Achados e evidências"}
               {section === "settings" && "System Settings"}
             </span>
             {snapshot && (
@@ -961,9 +963,16 @@ export default function ArtexWeb3Console() {
                     </div>
                   ) : (
                     <>
+                      <CampaignBoard key={snapshot.session.id} apiBase={API_BASE} auditId={snapshot.session.id} token={apiToken.trim()} onResume={(message) => { void handleChatSubmit(message); }} />
                       {snapshot.messages.map((m) => {
                         if (m.role === "user") {
                           return <div key={m.id} className="msg-user">{m.content}</div>;
+                        }
+                        if (m.metadata?.progress && m.kind !== "approval") {
+                          return <article key={m.id} className={`msg-thought ${m.kind === "finding_card" ? "finding" : ""}`}>
+                            <div className="campaign-heading"><span className="pill pill-green">{m.agent}</span><time className="muted" dateTime={m.timestamp}>{new Date(m.timestamp).toLocaleTimeString("pt-BR")}</time></div>
+                            <ProgressMessage progress={m.metadata.progress} content={m.content} title={m.title} summary={m.kind === "summary"} />
+                          </article>;
                         }
                         if (m.kind === "tool_card") {
                           const isOpen = !!expandedTools[m.id];
@@ -1544,7 +1553,7 @@ export default function ArtexWeb3Console() {
             <div className="findings-split">
               <div className="findings-list">
                 <div className="muted" style={{ marginBottom: 10, textTransform: "uppercase", fontSize: 10.5 }}>
-                  Findings ({findings.length})
+                  Candidatos e achados ({findings.length})
                 </div>
                 {findings.length === 0 ? (
                   <div className="muted">Nenhum achado confirmado ainda nesta missão.</div>
@@ -1586,7 +1595,7 @@ export default function ArtexWeb3Console() {
                     )}
                     <div className="panel">
                       <div className="panel-head">Descrição Técnica</div>
-                      <div className="panel-body"><MarkdownMessage content={activeFinding.description} /></div>
+                      <div className="panel-body"><p><strong>Confirmação:</strong> {activeFinding.evidence?.judge_approved === true && activeFinding.evidence?.proof_status === "VERIFIED-POC" ? "Prova revisada e aprovada" : activeFinding.status === "refuted_by_judge" ? "Refutado pelo revisor" : "Candidato — confirmação pendente"}</p><MarkdownMessage content={activeFinding.description} /></div>
                     </div>
                     {typeof activeFinding.evidence?.impact === "string" && (
                       <div className="panel">

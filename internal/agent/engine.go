@@ -734,6 +734,15 @@ func buildDeterministicChatReply(snap graph.AuditSnapshot, userText string) stri
 }
 
 func (e *Engine) postChat(auditID, role, agentName, kind, title, content string, meta map[string]any) (graph.ChatMessage, error) {
+	if role != "user" {
+		copied := make(map[string]any, len(meta)+1)
+		for k, v := range meta {
+			copied[k] = v
+		}
+		copied["progress"] = explainProgress(role, agentName, kind, title, content, meta)
+		meta = copied
+	}
+
 	msg, err := e.store.AppendChatMessage(graph.ChatMessage{
 		AuditID:   auditID,
 		Role:      role,
