@@ -10,7 +10,7 @@ Implementar melhorias no motor de descobertas, missões cooperativas com progres
 - Etapa atual: **4 concluída — implementada, testada e implantada em 28/11/2026**.
 - Fonte de produção: `/opt/chainartex` na VM `sherlock-v62`.
 - Checkout de desenvolvimento: `/mnt/sherlock-ssd/chainartex`.
-- Código em produção: `e45cfc7d183daa427a15e7aacee2290ff30ca8d3`; commits posteriores de documentação não alteram o executável.
+- Código em produção: `09d077f02196bc34447ee27f621177d07b1e78e7`; commits posteriores de documentação não alteram o executável.
 
 ## Plano em commits incrementais
 
@@ -102,7 +102,7 @@ Verificar primeiro se há missão ativa; interromper de forma controlada antes d
 
 As regressões demonstram correções de integridade e retomada; não demonstram aumento de descobertas em contratos reais. A vinculação léxica de testes é uma barreira conservadora, não uma prova formal; a revisão independente continua necessária. Mensagens antigas mantêm seu formato original. Tarefas inconclusivas exigem retomada ou adiamento explícito, e crédito pode ser revogado quando a evidência deixa de ser válida.
 
-## Correção de reconhecimento — em andamento
+## Correção de reconhecimento — concluída e implantada
 
 Pedido: corrigir dificuldades observadas na missão de 28/11. Evidências: clone EIP-1167 marcado como não proxy; buscas RSS irrelevantes; consultas GitHub confundindo arquivo com repositório; ABI decompilada incerta; nenhuma delegação inicial. Plano: detectar clones exatos, filtrar resultados por identidade/domínio, preservar erros HTTP do GitHub, orientar recuperação e delegação com base em arquivos existentes. Validar regressões antes de implantar; preservar missão ativa.
 
@@ -111,3 +111,13 @@ Pedido: corrigir dificuldades observadas na missão de 28/11. Evidências: clone
 Cada nova mensagem não humana passa a persistir `metadata.progress.technical` com método, evidência disponível e limite da conclusão. A interface apresenta “Em palavras simples” e “Explicação técnica”, mantendo o registro integral expansível. Evidências são trechos identificados como saída de ferramenta ou relato do agente, sem promover relato a prova. Mensagens antigas indicam quando não possuem explicação técnica estruturada.
 
 Reconhecimento: suporte ao runtime exato EIP-1167 no inspetor e radar; implementação fixa não recebe pontuação de upgradeabilidade. Busca web rejeita resultados incompatíveis com endereço exato/site; isso é filtro heurístico, não certificação de fonte oficial. GitHub rejeita consulta de arquivo no endpoint de repositórios e preserva erro HTTP. Prompt orienta ABI verificada, URL confirmada e delegação de perguntas independentes com arquivos reais; não força tarefas fictícias nem garante comportamento do modelo.
+
+### Validação e implantação da correção
+
+`go test ./...`, build Go e `npm run build`: aprovados. Regressões cobrem runtime do clone, falsos resultados de busca, consulta de arquivo no endpoint errado, preservação de HTTP 403 e explicações em dois níveis. Os testes detectaram um lembrete de cooperação que deslocava o pedido mais recente: removido; conversa/anexos/retomada passaram novamente.
+
+Código `09d077f` implantado; API saudável e web HTTP 200. Backup atual: `/opt/chainartex/backups/campaign-09d077f0`. Binário SHA256 `3182a9d5ac5adaf3009a16d081348418ddbfd755410f9031daac3a346fb7af86`. Manifesto atualizado em `/opt/chainartex/deployed-campaign.json`.
+
+A missão ativa foi pausada pelo endpoint de parada, preservada e retomada no turno 6 após atualização. A pausa cancelou operações em andamento, registradas como interrompidas; elas podem precisar ser repetidas. Na implantação havia uma missão, preservada integralmente; as duas mencionadas na entrega anterior são o estado histórico daquela implantação. Interface e API confirmaram a mensagem nova com explicação técnica persistida. Histórico antigo permanece sem reconstrução artificial.
+
+Limites: filtragem web é heurística; reconhecimento de clone cobre runtime EIP-1167 exato, não todas as variantes. Delegação e escolha correta de ABI/repositório receberam orientação explícita no prompt; não há garantia de obediência do modelo nem benchmark de ganho de descobertas. Explicações técnicas usam método conhecido e trechos identificados das mensagens/saídas, não uma chamada extra de IA. Próxima retomada: conferir manifesto e estado da missão, sem reinstalar esta etapa.
