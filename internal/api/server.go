@@ -109,6 +109,8 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"llm_configured":           llmReady,
 		"llm_provider":             s.cfg.LLMProvider,
 		"llm_model":                s.cfg.LLMModel,
+		"reasoning_budget":         s.cfg.ReasoningBudget,
+		"model_fallback_disabled":  s.cfg.DisableModelFallback,
 		"reasoning_effort":         s.cfg.ReasoningEffort,
 		"fast_workers":             s.cfg.FastWorkers,
 		"fast_planner":             s.cfg.FastPlanner,
@@ -134,6 +136,8 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"llm_provider":             s.cfg.LLMProvider,
 		"llm_model":                s.cfg.LLMModel,
+		"reasoning_budget":         s.cfg.ReasoningBudget,
+		"model_fallback_disabled":  s.cfg.DisableModelFallback,
 		"reasoning_effort":         s.cfg.ReasoningEffort,
 		"fast_workers":             s.cfg.FastWorkers,
 		"fast_planner":             s.cfg.FastPlanner,

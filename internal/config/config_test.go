@@ -20,3 +20,12 @@ func TestDefaultProviderIsNVIDIAKimi(t *testing.T) {
 		t.Fatal("explicit offline mode ignored")
 	}
 }
+
+func TestPrimarySpeedSettings(t *testing.T) {
+	t.Setenv("CHAINARTEX_REASONING_BUDGET", "4096")
+	t.Setenv("CHAINARTEX_DISABLE_MODEL_FALLBACK", "true")
+	cfg := Load()
+	if cfg.ReasoningBudget != 4096 || !cfg.DisableModelFallback {
+		t.Fatal("speed settings ignored")
+	}
+}

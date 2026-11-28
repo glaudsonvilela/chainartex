@@ -9,37 +9,39 @@ import (
 )
 
 type Config struct {
-	ListenAddr          string
-	DBPath              string
-	WorkspaceDir        string
-	LLMProvider         string // openai | anthropic | nvidia | ollama | lmstudio | heuristic
-	LLMBaseURL          string
-	LLMAPIKey           string
-	LLMModel            string
-	ReasoningEffort     string // low | high | max (medium mapped cleanly for NVIDIA compatibility)
-	FastLLMModel        string // optional faster model for parallel Workers & Creative Mutator (Hybrid Mode)
-	FastReasoningEffort string // default "high" for explorers
-	FastLLMAPIKey       string // optional separate credential, never persisted in audit metadata
-	FastWorkers         bool   // use fast model for routine modeling and experiments
-	FastPlanner         bool   // route orchestration through the fast model; verification stays primary
-	FastMaxOutputTokens int    // bounded fast responses, independent of deep verification
-	FastReasoningBudget int    // explicit Nemotron reasoning budget
-	FallbackProviders   []FallbackProviderConfig
-	CompactionWindow    int    // working context window tokens (default 200000)
-	MaxOutputTokens     int    // per-completion output limit (default 8192)
-	APIToken            string // optional Bearer / X-ChainArtex-Token API authentication secret
-	SandboxMode         string // strict | compat (strict enforces unshare --net + prlimit)
-	MaxTurns            int
-	MaxTokenBudget      int
-	RequireApproval     bool
-	AllowTerminal       bool
-	FoundryBinDir       string
-	SlitherBin          string
-	AderynBin           string
-	HeimdallBin         string
-	HalmosBin           string
-	DefaultRPCURL       string
-	EtherscanAPIKey     string
+	ListenAddr           string
+	DBPath               string
+	WorkspaceDir         string
+	LLMProvider          string // openai | anthropic | nvidia | ollama | lmstudio | heuristic
+	LLMBaseURL           string
+	LLMAPIKey            string
+	LLMModel             string
+	ReasoningBudget      int    // primary-model reasoning budget, independent of fast workers
+	DisableModelFallback bool   // disable built-in NVIDIA model substitutions
+	ReasoningEffort      string // low | high | max (medium mapped cleanly for NVIDIA compatibility)
+	FastLLMModel         string // optional faster model for parallel Workers & Creative Mutator (Hybrid Mode)
+	FastReasoningEffort  string // default "high" for explorers
+	FastLLMAPIKey        string // optional separate credential, never persisted in audit metadata
+	FastWorkers          bool   // use fast model for routine modeling and experiments
+	FastPlanner          bool   // route orchestration through the fast model; verification stays primary
+	FastMaxOutputTokens  int    // bounded fast responses, independent of deep verification
+	FastReasoningBudget  int    // explicit Nemotron reasoning budget
+	FallbackProviders    []FallbackProviderConfig
+	CompactionWindow     int    // working context window tokens (default 200000)
+	MaxOutputTokens      int    // per-completion output limit (default 8192)
+	APIToken             string // optional Bearer / X-ChainArtex-Token API authentication secret
+	SandboxMode          string // strict | compat (strict enforces unshare --net + prlimit)
+	MaxTurns             int
+	MaxTokenBudget       int
+	RequireApproval      bool
+	AllowTerminal        bool
+	FoundryBinDir        string
+	SlitherBin           string
+	AderynBin            string
+	HeimdallBin          string
+	HalmosBin            string
+	DefaultRPCURL        string
+	EtherscanAPIKey      string
 }
 
 type FallbackProviderConfig struct {
@@ -60,37 +62,39 @@ func Load() Config {
 
 	home := os.Getenv("HOME")
 	return Config{
-		ListenAddr:          envOr("CHAINARTEX_LISTEN", "127.0.0.1:8090"),
-		DBPath:              envOr("CHAINARTEX_DB", filepath.Join(".", "chainartex.db")),
-		WorkspaceDir:        envOr("CHAINARTEX_WORKSPACES", filepath.Join(".", "workspaces")),
-		LLMProvider:         provider,
-		LLMBaseURL:          baseURL,
-		LLMAPIKey:           apiKey,
-		LLMModel:            model,
-		ReasoningEffort:     NormalizeReasoningEffort(provider, envOr("CHAINARTEX_REASONING_EFFORT", "max")),
-		FastLLMModel:        strings.TrimSpace(os.Getenv("CHAINARTEX_FAST_LLM_MODEL")),
-		FastReasoningEffort: NormalizeReasoningEffort(provider, envOr("CHAINARTEX_FAST_REASONING_EFFORT", "high")),
-		FastLLMAPIKey:       strings.TrimSpace(os.Getenv("CHAINARTEX_FAST_LLM_API_KEY")),
-		FastWorkers:         envBool("CHAINARTEX_FAST_WORKERS", false),
-		FastPlanner:         envBool("CHAINARTEX_FAST_PLANNER", false),
-		FastMaxOutputTokens: envInt("CHAINARTEX_FAST_MAX_OUTPUT_TOKENS", 8192),
-		FastReasoningBudget: envInt("CHAINARTEX_FAST_REASONING_BUDGET", 16384),
-		FallbackProviders:   detectFallbackProviders(provider),
-		CompactionWindow:    envInt("CHAINARTEX_COMPACTION_WINDOW", 200000),
-		MaxOutputTokens:     envInt("CHAINARTEX_MAX_OUTPUT_TOKENS", 8192),
-		APIToken:            strings.TrimSpace(os.Getenv("CHAINARTEX_API_TOKEN")),
-		SandboxMode:         strings.ToLower(envOr("CHAINARTEX_SANDBOX_MODE", "strict")),
-		MaxTurns:            envInt("CHAINARTEX_MAX_TURNS", 50),
-		MaxTokenBudget:      envInt("CHAINARTEX_MAX_TOKENS", 1000000),
-		RequireApproval:     envBool("CHAINARTEX_REQUIRE_APPROVAL", false),
-		AllowTerminal:       envBool("CHAINARTEX_ALLOW_TERMINAL", false),
-		FoundryBinDir:       envOr("CHAINARTEX_FOUNDRY_BIN", detectFoundryBin()),
-		SlitherBin:          envOr("CHAINARTEX_SLITHER_BIN", detectBinary("slither", []string{"/opt/chainartex/tools/venv/bin/slither", filepath.Join(home, ".venv", "bin", "slither"), filepath.Join(home, ".local", "bin", "slither")})),
-		AderynBin:           envOr("CHAINARTEX_ADERYN_BIN", detectBinary("aderyn", []string{"/opt/chainartex/tools/bin/aderyn", filepath.Join(home, ".cyfrin", "bin", "aderyn"), filepath.Join(home, ".cargo", "bin", "aderyn")})),
-		HeimdallBin:         envOr("CHAINARTEX_HEIMDALL_BIN", detectBinary("heimdall", []string{"/opt/chainartex/tools/bin/heimdall", filepath.Join(home, ".bifrost", "bin", "heimdall"), filepath.Join(home, ".cargo", "bin", "heimdall")})),
-		HalmosBin:           envOr("CHAINARTEX_HALMOS_BIN", detectBinary("halmos", []string{"/opt/chainartex/tools/venv/bin/halmos", filepath.Join(home, ".venv", "bin", "halmos"), filepath.Join(home, ".local", "bin", "halmos")})),
-		DefaultRPCURL:       envOr("CHAINARTEX_RPC_URL", "https://eth.llamarpc.com"),
-		EtherscanAPIKey:     os.Getenv("ETHERSCAN_API_KEY"),
+		ListenAddr:           envOr("CHAINARTEX_LISTEN", "127.0.0.1:8090"),
+		DBPath:               envOr("CHAINARTEX_DB", filepath.Join(".", "chainartex.db")),
+		WorkspaceDir:         envOr("CHAINARTEX_WORKSPACES", filepath.Join(".", "workspaces")),
+		LLMProvider:          provider,
+		LLMBaseURL:           baseURL,
+		LLMAPIKey:            apiKey,
+		LLMModel:             model,
+		ReasoningBudget:      envInt("CHAINARTEX_REASONING_BUDGET", 0),
+		DisableModelFallback: envBool("CHAINARTEX_DISABLE_MODEL_FALLBACK", false),
+		ReasoningEffort:      NormalizeReasoningEffort(provider, envOr("CHAINARTEX_REASONING_EFFORT", "max")),
+		FastLLMModel:         strings.TrimSpace(os.Getenv("CHAINARTEX_FAST_LLM_MODEL")),
+		FastReasoningEffort:  NormalizeReasoningEffort(provider, envOr("CHAINARTEX_FAST_REASONING_EFFORT", "high")),
+		FastLLMAPIKey:        strings.TrimSpace(os.Getenv("CHAINARTEX_FAST_LLM_API_KEY")),
+		FastWorkers:          envBool("CHAINARTEX_FAST_WORKERS", false),
+		FastPlanner:          envBool("CHAINARTEX_FAST_PLANNER", false),
+		FastMaxOutputTokens:  envInt("CHAINARTEX_FAST_MAX_OUTPUT_TOKENS", 8192),
+		FastReasoningBudget:  envInt("CHAINARTEX_FAST_REASONING_BUDGET", 16384),
+		FallbackProviders:    detectFallbackProviders(provider),
+		CompactionWindow:     envInt("CHAINARTEX_COMPACTION_WINDOW", 200000),
+		MaxOutputTokens:      envInt("CHAINARTEX_MAX_OUTPUT_TOKENS", 8192),
+		APIToken:             strings.TrimSpace(os.Getenv("CHAINARTEX_API_TOKEN")),
+		SandboxMode:          strings.ToLower(envOr("CHAINARTEX_SANDBOX_MODE", "strict")),
+		MaxTurns:             envInt("CHAINARTEX_MAX_TURNS", 50),
+		MaxTokenBudget:       envInt("CHAINARTEX_MAX_TOKENS", 1000000),
+		RequireApproval:      envBool("CHAINARTEX_REQUIRE_APPROVAL", false),
+		AllowTerminal:        envBool("CHAINARTEX_ALLOW_TERMINAL", false),
+		FoundryBinDir:        envOr("CHAINARTEX_FOUNDRY_BIN", detectFoundryBin()),
+		SlitherBin:           envOr("CHAINARTEX_SLITHER_BIN", detectBinary("slither", []string{"/opt/chainartex/tools/venv/bin/slither", filepath.Join(home, ".venv", "bin", "slither"), filepath.Join(home, ".local", "bin", "slither")})),
+		AderynBin:            envOr("CHAINARTEX_ADERYN_BIN", detectBinary("aderyn", []string{"/opt/chainartex/tools/bin/aderyn", filepath.Join(home, ".cyfrin", "bin", "aderyn"), filepath.Join(home, ".cargo", "bin", "aderyn")})),
+		HeimdallBin:          envOr("CHAINARTEX_HEIMDALL_BIN", detectBinary("heimdall", []string{"/opt/chainartex/tools/bin/heimdall", filepath.Join(home, ".bifrost", "bin", "heimdall"), filepath.Join(home, ".cargo", "bin", "heimdall")})),
+		HalmosBin:            envOr("CHAINARTEX_HALMOS_BIN", detectBinary("halmos", []string{"/opt/chainartex/tools/venv/bin/halmos", filepath.Join(home, ".venv", "bin", "halmos"), filepath.Join(home, ".local", "bin", "halmos")})),
+		DefaultRPCURL:        envOr("CHAINARTEX_RPC_URL", "https://eth.llamarpc.com"),
+		EtherscanAPIKey:      os.Getenv("ETHERSCAN_API_KEY"),
 	}
 }
 

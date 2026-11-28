@@ -270,6 +270,9 @@ func (e *Engine) clientForSession(sess graph.AuditSession) *llm.Client {
 		provider = e.cfg.LLMProvider
 	}
 	model := sess.LLMModel
+	if model == "" && provider == e.cfg.LLMProvider {
+		model = e.cfg.LLMModel
+	}
 	if model == "" {
 		model = config.DefaultModel(provider)
 	}
@@ -293,7 +296,8 @@ func (e *Engine) clientForSession(sess graph.AuditSession) *llm.Client {
 			baseURL = ov.BaseURL
 		}
 	}
-	c := llm.NewClient(provider, baseURL, apiKey, model)
+	c := llm.NewClient(provider, baseURL, apiKey, model).WithOutputLimit(e.cfg.MaxOutputTokens)
+	c.ReasoningBudget = e.cfg.ReasoningBudget
 	c.OnStatus = func(status llm.RequestStatus) { e.recordLLMStatus(sess.ID, status) }
 	if e.cfg.ReasoningEffort != "" {
 		c.ReasoningEffort = config.NormalizeReasoningEffort(provider, e.cfg.ReasoningEffort)
@@ -302,7 +306,7 @@ func (e *Engine) clientForSession(sess graph.AuditSession) *llm.Client {
 		c.CompactionWindow = e.cfg.CompactionWindow
 	}
 	c.ToolSpecs = llm.AutonomousToolSpecs()
-	if provider == "nvidia" {
+	if provider == "nvidia" && !e.cfg.DisableModelFallback {
 		// Retry on primary Kimi K3.1 Pro first (or secondary NVIDIA key if configured), then failover to Mistral Large 4 / Nemotron Ultra.
 		c.FallbackModels = []string{
 			"moonshotai/kimi-k3.1-pro",

@@ -81,3 +81,25 @@ func TestFastWorkersKeepProofAndReviewPrimary(t *testing.T) {
 		t.Fatal("cross-provider override")
 	}
 }
+
+func TestPrimaryReplacementDoesNotReintroduceKimi(t *testing.T) {
+	e := NewEngine(config.Config{LLMProvider: "nvidia", LLMModel: "lightning-fixture", LLMAPIKey: "primary", ReasoningBudget: 4096, FastLLMModel: "lightning-fixture", FastReasoningBudget: 2048, DisableModelFallback: true, FastWorkers: true}, nil)
+	sess := graph.AuditSession{ID: "replacement", LLMProvider: "nvidia"}
+	for _, c := range []*llm.Client{e.clientForSession(sess), e.clientForQuest(sess, "reviewer"), e.clientForQuest(sess, "experimenter")} {
+		if c.Model != "lightning-fixture" || len(c.FallbackModels) != 0 {
+			t.Fatal("replacement or fallback policy ignored")
+		}
+	}
+	if e.clientForSession(sess).ReasoningBudget != 4096 || e.clientForQuest(sess, "experimenter").ReasoningBudget != 2048 {
+		t.Fatal("primary/fast reasoning budgets conflated")
+	}
+	sess.LLMModel = "explicit-fixture"
+	if e.clientForSession(sess).Model != sess.LLMModel {
+		t.Fatal("explicit session model lost")
+	}
+	sess.LLMProvider = "openai"
+	sess.LLMModel = ""
+	if e.clientForSession(sess).Model != config.DefaultModel("openai") {
+		t.Fatal("configured model leaked across providers")
+	}
+}
