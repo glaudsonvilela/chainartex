@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"strings"
 	"testing"
 )
@@ -64,5 +65,23 @@ func TestMarketUnsupportedPoolIndeterminate(t *testing.T) {
 	observeQuoteBalances(context.Background(), nil, &c)
 	if c.ObservationStatus != "indeterminate" || c.LiquidityVerified {
 		t.Fatal(c)
+	}
+}
+
+func TestMarketReportsPreserveSourceAndPool(t *testing.T) {
+	a := RadarCandidate{Chain: "base", ContractAddress: "0x" + strings.Repeat("1", 40), PoolAddress: "pool-a", Source: "one", LiquidityUSD: 1000}
+	b := a
+	b.Source = "two"
+	b.LiquidityUSD = 999999
+	c := a
+	c.PoolAddress = "pool-b"
+	invalid := a
+	invalid.LiquidityUSD = math.NaN()
+	got := normalizeMarketReports([]RadarCandidate{b, a, c, a, invalid})
+	if len(got) != 3 {
+		t.Fatal(got)
+	}
+	if got[0].LiquidityUSD != 1000 || got[1].LiquidityUSD != 999999 || got[0].ID == got[1].ID {
+		t.Fatal("provider claims conflated", got)
 	}
 }

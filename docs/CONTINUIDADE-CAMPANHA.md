@@ -210,3 +210,12 @@ Três execuções isoladas: 2 TP / 2 TN / 0 FP / 0 FN; LCOV 6/9 linhas; 191, 457
 nem comparação executada com ARTEX. Semantics local preserva AST, referências,
 herança, assinaturas sobrecarregadas e layout de armazenamento; não substitui
 integralmente o analisador heurístico das missões.
+
+Revisão final: preservados relatos por fonte/pool, sem escolher automaticamente o
+maior USD. Retornos não finitos/negativos do provedor não entram como valores
+válidos. Testes locais de proveniência passaram. Suíte Go completa, regressões com
+`-race`, build Go e build Next.js/TypeScript passaram. Nenhum teste consultou
+contratos públicos para auditoria; o radar foi validado com respostas simuladas.
+Checkout original continua limpo em `5c4ab29`; nenhuma implantação ou merge feito.
+A cobertura dinâmica das missões permanece indeterminada até existir integração
+instrumental confiável; somente o benchmark local fornece LCOV nesta etapa.

@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"math"
 	"math/big"
+	"sort"
 	"strings"
 	"time"
 )
@@ -82,4 +84,34 @@ func validRPCQuantity(value string) bool {
 	}
 	_, ok := new(big.Int).SetString(value[2:], 16)
 	return ok && !strings.ContainsAny(value[2:], "+-")
+}
+
+// Keep independent sources/pools separate instead of selecting the largest USD claim.
+func normalizeMarketReports(reports []RadarCandidate) []RadarCandidate {
+	unique := map[string]RadarCandidate{}
+	for _, item := range reports {
+		addr := strings.ToLower(strings.TrimSpace(item.ContractAddress))
+		if len(addr) != 42 || !strings.HasPrefix(addr, "0x") || knownQuoteTokens[addr] {
+			continue
+		}
+		if _, err := hex.DecodeString(addr[2:]); err != nil {
+			continue
+		}
+		// Malformed provider amounts are not eligible reported market values.
+		if math.IsNaN(item.LiquidityUSD) || math.IsInf(item.LiquidityUSD, 0) || item.LiquidityUSD < 0 {
+			continue
+		}
+		item.ContractAddress = addr
+		item.PoolAddress = strings.ToLower(strings.TrimSpace(item.PoolAddress))
+		item.ID = strings.ToLower(item.Chain) + ":" + addr + ":" + item.PoolAddress + ":" + item.Source
+		if _, exists := unique[item.ID]; !exists {
+			unique[item.ID] = item
+		}
+	}
+	result := make([]RadarCandidate, 0, len(unique))
+	for _, item := range unique {
+		result = append(result, item)
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].ID < result[j].ID })
+	return result
 }

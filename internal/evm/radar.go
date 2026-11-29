@@ -383,27 +383,8 @@ func ScanLiveEVMRadar(ctx context.Context, filter RadarFilter) (RadarScanResult,
 
 	wg.Wait()
 
-	// Deduplicate by (chain + contract_address)
-	dedup := make(map[string]RadarCandidate)
-	for _, item := range rawList {
-		addr := strings.ToLower(strings.TrimSpace(item.ContractAddress))
-		if addr == "" || knownQuoteTokens[addr] || !strings.HasPrefix(addr, "0x") || len(addr) != 42 {
-			continue
-		}
-		key := item.Chain + ":" + addr
-		if existing, ok := dedup[key]; !ok || item.LiquidityUSD > existing.LiquidityUSD {
-			item.ContractAddress = addr
-			dedup[key] = item
-		}
-	}
+	unique := normalizeMarketReports(rawList)
 
-	unique := make([]RadarCandidate, 0, len(dedup))
-	for _, c := range dedup {
-		unique = append(unique, c)
-	}
-
-	// Stable market order, never vulnerability ranking.
-	sort.Slice(unique, func(i, j int) bool { return unique[i].ID < unique[j].ID })
 	maxInspect := 32
 	if len(unique) > maxInspect {
 		unique = unique[:maxInspect]
