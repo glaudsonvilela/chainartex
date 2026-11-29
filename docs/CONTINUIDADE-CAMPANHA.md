@@ -219,3 +219,9 @@ contratos públicos para auditoria; o radar foi validado com respostas simuladas
 Checkout original continua limpo em `5c4ab29`; nenhuma implantação ou merge feito.
 A cobertura dinâmica das missões permanece indeterminada até existir integração
 instrumental confiável; somente o benchmark local fornece LCOV nesta etapa.
+
+Entrega publicada na branch `fix/local-evidence-integrity`, PR de revisão em
+https://github.com/glaudsonvilela/chainartex/pull/1 (draft). Última suíte completa e
+regressão de concorrência do radar passaram após o ajuste de proveniência.
+Próxima retomada: revisar o PR e seus limites; implantação e merge dependem de nova
+autorização específica. Não retomar os procedimentos históricos de VM acima.

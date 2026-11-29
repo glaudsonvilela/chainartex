@@ -1351,7 +1351,7 @@ export default function ArtexWeb3Console() {
                                   )}
                                   <span className="pill pill-zinc">{ageLabel}</span>
                                   <span className="pill pill-zinc">Fonte: {c.source}</span>
-                                  
+
                                 </div>
 
                                 <div className="mono muted" style={{ fontSize: 11.5, display: "flex", gap: 14, flexWrap: "wrap", marginTop: 2 }}>
