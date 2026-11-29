@@ -346,8 +346,8 @@ func TestMultiDimensionalCoverageDistinguishesReadFromExecution(t *testing.T) {
 	if mc.StaticReadPct != 100 {
 		t.Fatalf("expected 100%% static read coverage, got %.1f%%", mc.StaticReadPct)
 	}
-	if mc.ExecutionTestPct != 50 || mc.PropertyInvariantPct != 50 {
-		t.Fatalf("expected 50%% execution and property coverage (only Vault executed, not Oracle), got exec=%.1f%% prop=%.1f%%", mc.ExecutionTestPct, mc.PropertyInvariantPct)
+	if mc.ExecutionTestPct != 0 || mc.PropertyInvariantPct != 0 {
+		t.Fatalf("expected no instrumentation credit from generated source, got exec=%.1f%% prop=%.1f%%", mc.ExecutionTestPct, mc.PropertyInvariantPct)
 	}
 }
 
@@ -421,8 +421,8 @@ func TestAntiLoopCacheBatchExecutionTerminalForgeCaptureAndMemoryLedger(t *testi
 	files, _ := evm.LoadSolidityFiles(tmpDir)
 	contracts, _, _ := evm.BuildProtocolGraph("a-ledger", files)
 	mc := evm.ComputeMultiDimensionalCoverage(contracts, snap.ExplorationNodes, nil)
-	if mc.ExecutedContractsCount == 0 {
-		t.Fatalf("expected terminal forge test to be captured in 4D Execution Coverage, got %+v", mc)
+	if mc.ExecutedContractsCount != 0 {
+		t.Fatalf("terminal text without instrumentation must not grant execution coverage, got %+v", mc)
 	}
 
 	ledger := buildPersistedMemoryLedger(store, NewExecutionGuard(10, 100000), "a-ledger")

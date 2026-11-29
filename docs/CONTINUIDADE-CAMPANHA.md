@@ -194,3 +194,11 @@ reportado; saldos brutos têm bloco, horário e status individual. Falha parcial
 retorno vazio/malformado e pools não suportadas são indeterminados. Preços fixos
 e multiplicadores de saldo foram removidos. Interface expõe a distinção.
 Regressões evm/api passaram com RPC simulado, sem chamadas externas.
+
+Etapa P0.3: cobertura deixou de aceitar títulos, descrições, nomes em código gerado,
+compilação ou mensagens do terminal como execução. Caminhos de leitura são exatos;
+contratos homônimos em arquivos diferentes não colapsam. Dimensões dinâmicas sem
+instrumentação ficam explicitamente `unmeasured`, inclusive no texto exibido.
+Duas expectativas antigas que creditavam texto foram atualizadas; regressões
+adversariais novas e `go test ./...` passaram. O benchmark seguinte interpreta LCOV
+produzido localmente, sem inserir crédito artificial nas missões existentes.
