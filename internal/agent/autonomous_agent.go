@@ -1161,13 +1161,11 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 						break
 					}
 				}
-				if snapNow, sErr := e.store.GetAuditSnapshot(sess.ID); sErr == nil {
-					if okVer, reason := VerifyObjectiveCompletion(snapNow, workDir, finalSummary, evidence, huntMode); !okVer {
-						finalSummary = ""
-						obs = reason
-						_, _ = e.postChat(sess.ID, "system", "planner", "tool_card", "Verificador Independente Recusou Conclusão", reason, nil)
-						break
-					}
+				if okVer, reason := verifyFinishSnapshot(func() (graph.AuditSnapshot, error) { return e.store.GetAuditSnapshot(sess.ID) }, workDir, finalSummary, evidence, huntMode); !okVer {
+					finalSummary = ""
+					obs = reason
+					_, _ = e.postChat(sess.ID, "system", "planner", "tool_card", "Verificador Independente Recusou Conclusão", reason, nil)
+					break
 				}
 				if e.store != nil && activeCheckpointID != "" {
 					_ = e.store.CompleteCheckpoint(activeCheckpointID, "completed", "mission_completed")

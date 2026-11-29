@@ -173,3 +173,16 @@ Adicionados `CHAINARTEX_REASONING_BUDGET` e `CHAINARTEX_DISABLE_MODEL_FALLBACK`;
 Validação: suíte `go test ./...`, build e testes de corrida do roteamento passaram. Regressões verificam ausência de fallbacks, orçamento separado e respeito a modelos explícitos/provedores diferentes. Uma chamada neutra de conectividade ao Lightning com a credencial principal respondeu em 0,64 s; não é benchmark de auditoria. Não foi iniciada auditoria externa para validar a mudança.
 
 Implantado `6d9e322`; backup `/opt/chainartex/backups/primary-lightning-20261128T214614Z`, registro `/opt/chainartex/deployed-primary-lightning.json`. SHA-256 local/remoto: `8a82eee170cd91a72e6b1063d51b3ec3efa7dc898a50308f148e83bab740950c`. Atualizado o modelo persistido da missão `567e3581-3263-46e4-a595-5fa5330909f1`. API/web ativos; health `ok`, uma missão retomada, principal Lightning e fallback de modelos desativado. Atividade confirmou nova chamada ao Lightning e nenhuma chamada Kimi após reinício. Missões antigas não ativas com modelo explícito não foram alteradas.
+
+## Continuidade defensiva local — 29/11/2026
+
+Nova autorização: somente melhorias incrementais e validação local, sem implantação,
+merge, auditorias externas ou transações reais. Este escopo substitui autorizações
+históricas de implantação acima. Base remota conferida: `5c4ab29`; somente `main`
+existia no remoto. Checkout principal local limpo e preservado; trabalho em clone
+separado, branch `fix/local-evidence-integrity`.
+
+Etapa P0.1: fechamento agora exige carregar o snapshot antes de verificar conclusão.
+A barreira foi separada da interpretação de evidências e cobre falha de armazenamento
+em modo normal e hunt. Testes focados e suítes agent/evm/api passaram. Nenhuma VM
+foi acessada. Próximo: integridade do radar, cobertura e benchmark local.
