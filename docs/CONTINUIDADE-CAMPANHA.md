@@ -225,3 +225,18 @@ https://github.com/glaudsonvilela/chainartex/pull/1 (draft). Última suíte comp
 regressão de concorrência do radar passaram após o ajuste de proveniência.
 Próxima retomada: revisar o PR e seus limites; implantação e merge dependem de nova
 autorização específica. Não retomar os procedimentos históricos de VM acima.
+
+## Benchmark de descoberta pelo planner — 29/11/2026, em andamento
+
+Autorizado prosseguir após leitura integral da conversa de estudo. Usuário escolheu
+usar o Codex autenticado, sem consultar VM ou extrair credenciais. Perfil de teste
+usa o loop unificado real do ChainArtex, com inferência via Codex CLI e fronteira
+de ferramentas fechada. Não representa ainda o conjunto completo de workers,
+memória entre missões e juiz de produção.
+
+Quatro fixtures locais com identidades neutras, gabarito fora do contexto, banco
+novo por caso, limites de turnos/tokens/prazo. O agente escreve seu próprio teste;
+o avaliador executa a mesma propriedade no original e no controle corrigido.
+Somente falha original + sucesso no controle pode comprovar descoberta positiva.
+Execuções geradas ficam em namespaces isolados de rede, processos e arquivos.
+Falhas de infraestrutura e abstenções são separadas de contratos negativos.

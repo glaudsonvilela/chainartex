@@ -173,7 +173,7 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 		})
 	}
 
-	if initFiles, err := evm.LoadSolidityFiles(workDir); err == nil && len(initFiles) > 0 {
+	if initFiles, err := evm.LoadSolidityFiles(workDir); err == nil && len(initFiles) > 0 && e.localEvaluation == nil {
 		initContracts, aNodes, aEdges := evm.BuildProtocolGraph(sess.ID, initFiles)
 		forgeMeta := evm.InspectContractsWithForge(ctx, workDir, e.cfg.FoundryBinDir, initContracts)
 		for _, n := range aNodes {
@@ -213,6 +213,10 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 		return
 	}
 
+	if e.localEvaluation != nil {
+		history = []llm.Message{{Role: "system", Content: e.localEvaluation.Prompt}, {Role: "user", Content: sess.Objective}}
+	}
+
 	confirmedCount := 0
 	discardedCount := 0
 	passiveTurns := 0
@@ -238,7 +242,13 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 		if brief := e.questBrief(sess.ID); brief != "" {
 			compressed = append(compressed, llm.Message{Role: "user", Content: brief})
 		}
-		resp, err := planningClient.ChatHistory(ctx, compressed)
+		var resp llm.Response
+		var err error
+		if e.localEvaluation != nil {
+			resp, err = e.localEvaluation.Infer(ctx, compressed)
+		} else {
+			resp, err = planningClient.ChatHistory(ctx, compressed)
+		}
 		if err != nil {
 			if resp.TokensUsed > 0 {
 				_, sess.TokensUsed, _ = guard.Consume(0, resp.TokensUsed)
@@ -328,6 +338,26 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 				if cp, _, err := e.store.BeginCheckpoint(sess.ID, curTurns, action, idempKey, argsHash); err == nil {
 					activeCheckpointID = cp.ID
 				}
+			}
+
+			if e.localEvaluation != nil {
+				result, done := e.localEvaluation.Tool(ctx, action, step.Args)
+				obs = result
+				_, _ = e.postChat(sess.ID, "tool", "local_evaluator", "tool_card", action, obs, nil)
+				if activeCheckpointID != "" {
+					_ = e.store.CompleteCheckpoint(activeCheckpointID, "completed", truncateText(obs, 600))
+				}
+				turnObservations = append(turnObservations, obs)
+				if done {
+					ok, reason := verifyFinishSnapshot(func() (graph.AuditSnapshot, error) { return e.store.GetAuditSnapshot(sess.ID) }, workDir, "Avaliação local encerrada", "", false)
+					if ok {
+						finalSummary = obs
+						completionStatus = graph.AuditCompleted
+						goto complete
+					}
+					turnObservations = append(turnObservations, reason)
+				}
+				continue
 			}
 
 			switch action {
@@ -1199,7 +1229,7 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 		// (without making an extra LLM call inside the loop).
 		objLow := strings.ToLower(sess.Objective)
 		isVulnerabilityHunt := strings.Contains(objLow, "auditar") || strings.Contains(objLow, "vulnerabilidade") || strings.Contains(objLow, "radar") || strings.Contains(objLow, "exploit") || strings.Contains(objLow, "bug")
-		if passiveTurns >= 5 && isVulnerabilityHunt {
+		if passiveTurns >= 5 && isVulnerabilityHunt && e.localEvaluation == nil {
 			passiveTurns = 0
 			mFiles := LoadAuditSolidityOrDecompiledFiles(workDir)
 			hiddenVecs := DetectHiddenVariableVectors(mFiles)
@@ -1218,6 +1248,18 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 	}
 
 complete:
+	if e.localEvaluation != nil {
+		if ctx.Err() != nil || guard.StopRequested() {
+			completionStatus = graph.AuditPaused
+		}
+		if finalSummary == "" {
+			finalSummary = "Avaliação inconclusiva: orçamento ou prazo esgotado."
+		}
+		sess.Status = completionStatus
+		sess.Summary = finalSummary
+		_ = e.store.UpdateAudit(sess)
+		return // No production judge, memory extraction, RPC or automatic proof phase.
+	}
 	approvedFindings, refutedFindings, judgeSection := 0, 0, ""
 	if completionStatus == graph.AuditCompleted && !guard.StopRequested() && ctx.Err() == nil {
 		_, approvedFindings, refutedFindings, judgeSection = e.RunFinalVerificationAndJudgePhase(ctx, &sess, workDir, client, guard)
