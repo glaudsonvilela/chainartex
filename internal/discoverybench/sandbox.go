@@ -91,7 +91,8 @@ func (s Sandbox) Run(ctx context.Context, source, code string) Execution {
 	}
 	if err := json.Unmarshal(out.Bytes(), &suites); err != nil {
 		result.Reason = "compilation or execution did not produce test evidence"
-		if runErr != nil && (strings.Contains(errs.String(), "bwrap:") || strings.Contains(errs.String(), "prlimit:") || out.Len() == 0) {
+		compileFailure := strings.Contains(errs.String(), "Compiler run failed:")
+		if runErr != nil && !compileFailure && (strings.Contains(errs.String(), "bwrap:") || strings.Contains(errs.String(), "prlimit:") || out.Len() == 0) {
 			result.Status = "InfrastructureError"
 		}
 		result.Output += errs.String()

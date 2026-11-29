@@ -240,3 +240,9 @@ o avaliador executa a mesma propriedade no original e no controle corrigido.
 Somente falha original + sucesso no controle pode comprovar descoberta positiva.
 Execuções geradas ficam em namespaces isolados de rede, processos e arquivos.
 Falhas de infraestrutura e abstenções são separadas de contratos negativos.
+
+Regressão adicional do executor: um teste Solidity malformado inicialmente era
+classificado como falha de infraestrutura, o que impediria pontuar uma correção
+posterior do agente. Agora permanece `Invalid` e pode ser corrigido no turno
+seguinte. A regressão foi reproduzida e passou após a correção. Isso não transforma
+compilação em prova; continuam obrigatórias execuções original/controle distintas.

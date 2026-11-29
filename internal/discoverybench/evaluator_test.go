@@ -96,6 +96,11 @@ func TestSandboxDifferentialLocal(t *testing.T) {
 	forge, _ = filepath.Abs(forge)
 	sandbox := Sandbox{Solc: solc, Forge: forge}
 	c := Cases()[2]
+	malformed := `pragma solidity 0.8.20; import "../src/Subject.sol"; contract PropertyTest { function testProperty() public { unexpected syntax } }`
+	invalid := sandbox.Run(context.Background(), c.Source, malformed)
+	if invalid.Status != "Invalid" {
+		t.Fatalf("agent compilation error must remain repairable, got %+v", invalid)
+	}
 	original := sandbox.Run(context.Background(), c.Source, ledgerProperty)
 	if original.Status != "Failure" {
 		t.Fatalf("original %+v", original)
