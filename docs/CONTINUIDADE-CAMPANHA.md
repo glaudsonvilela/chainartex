@@ -202,3 +202,11 @@ instrumentação ficam explicitamente `unmeasured`, inclusive no texto exibido.
 Duas expectativas antigas que creditavam texto foram atualizadas; regressões
 adversariais novas e `go test ./...` passaram. O benchmark seguinte interpreta LCOV
 produzido localmente, sem inserir crédito artificial nas missões existentes.
+
+Etapa local.4: benchmark e modelo de compilador separados da orquestração.
+Reprodução, versões, hashes, resultados e limites em `benchmarks/local/README.md`.
+Três execuções isoladas: 2 TP / 2 TN / 0 FP / 0 FN; LCOV 6/9 linhas; 191, 457 e
+561 ms. Compilador/LCOV idênticos nas três. Não é benchmark de descoberta por IA
+nem comparação executada com ARTEX. Semantics local preserva AST, referências,
+herança, assinaturas sobrecarregadas e layout de armazenamento; não substitui
+integralmente o analisador heurístico das missões.

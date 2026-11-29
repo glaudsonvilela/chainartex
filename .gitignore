@@ -39,3 +39,8 @@ examples/*/cache/
 *.log
 tmp/
 .DS_Store
+
+# Local defensive benchmark artifacts
+benchmarks/local/out/
+benchmarks/local/cache/
+benchmarks/local/lcov.info
