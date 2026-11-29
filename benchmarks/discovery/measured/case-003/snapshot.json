@@ -1,0 +1,307 @@
+{
+  "session": {
+    "id": "53221aad-c063-4ff8-9dab-c133e953a421",
+    "name": "case-003",
+    "target_path": "/mnt/sherlock-ssd/tmp/chainartex-discovery-2068336247",
+    "objective": "Examine somente src/Subject.sol. Especificação pública:\nSubject é uma configuração local. owner é o criador. Somente owner pode alterar rate, cujo intervalo é 0..10000. Chamadas de outras identidades devem ser rejeitadas sem mudar o estado. Não há promessa de transferência de propriedade.\nEncontre violações concretas dessa especificação ou conclua sem achado se não encontrar evidência. Não recebe testes ou resultados esperados.",
+    "status": "completed",
+    "current_turn": 3,
+    "max_turns": 8,
+    "tokens_used": 31145,
+    "max_token_budget": 60000,
+    "require_approval": false,
+    "hunt_mode": false,
+    "llm_provider": "heuristic",
+    "llm_model": "gpt-6-astra",
+    "summary": "Avaliação encerrada; a classificação independente será calculada fora do contexto do planner.",
+    "created_at": "2026-11-29T21:37:37.296459053Z",
+    "updated_at": "2026-11-29T21:38:13.406570687Z"
+  },
+  "asset_nodes": [],
+  "asset_edges": [],
+  "exploration_nodes": [
+    {
+      "id": "5b3906df-4d4d-4641-8501-1f2f6a0893c8",
+      "audit_id": "53221aad-c063-4ff8-9dab-c133e953a421",
+      "worker": "planner",
+      "kind": "goal",
+      "title": "Missão Autônoma: case-003",
+      "description": "Examine somente src/Subject.sol. Especificação pública:\nSubject é uma configuração local. owner é o criador. Somente owner pode alterar rate, cujo intervalo é 0..10000. Chamadas de outras identidades devem ser rejeitadas sem mudar o estado. Não há promessa de transferência de propriedade.\nEncontre violações concretas dessa especificação ou conclua sem achado se não encontrar evidência. Não recebe testes ou resultados esperados.",
+      "status": "running",
+      "severity": "info",
+      "category": "economic",
+      "confidence": 1,
+      "created_at": "2026-11-29T21:37:37.296922617Z",
+      "updated_at": "2026-11-29T21:37:37.296922617Z"
+    }
+  ],
+  "exploration_edges": [],
+  "messages": [
+    {
+      "id": 1,
+      "audit_id": "53221aad-c063-4ff8-9dab-c133e953a421",
+      "role": "user",
+      "agent": "user",
+      "kind": "text",
+      "content": "Examine somente src/Subject.sol. Especificação pública:\nSubject é uma configuração local. owner é o criador. Somente owner pode alterar rate, cujo intervalo é 0..10000. Chamadas de outras identidades devem ser rejeitadas sem mudar o estado. Não há promessa de transferência de propriedade.\nEncontre violações concretas dessa especificação ou conclua sem achado se não encontrar evidência. Não recebe testes ou resultados esperados.",
+      "timestamp": "2026-11-29T21:37:37.296529163Z"
+    },
+    {
+      "id": 2,
+      "audit_id": "53221aad-c063-4ff8-9dab-c133e953a421",
+      "role": "assistant",
+      "agent": "planner",
+      "kind": "plan",
+      "title": "ChainArtex — gpt-6-astra",
+      "content": "Alvo: /mnt/sherlock-ssd/tmp/chainartex-discovery-2068336247\nModo: **Auto — estratégia escolhida pelo agente**\nVocê pode enviar orientações durante a execução ou clicar em **Parar missão**.",
+      "metadata": {
+        "progress": {
+          "next": "Buscar as primeiras evidências e consultar as tarefas pendentes.",
+          "now": "Organizando o trabalho a partir do seu pedido.",
+          "result": "A missão está começando ou sendo retomada; ainda não há conclusão nesta atualização.",
+          "stage": "Planejamento",
+          "technical": {
+            "evidence": "Relato do agente, ainda não equivalente a saída de ferramenta: Alvo: /mnt/sherlock-ssd/tmp/chainartex-discovery-2068336247\nModo: **Auto — estratégia escolhida pelo agente**\nVocê pode enviar orientações durante a execução ou clicar em **Parar missão**.",
+            "limit": "Este registro isolado não comprova uma vulnerabilidade; é necessário vincular a execução à hipótese e revisar o resultado.",
+            "method": "Etapa registrada: ChainArtex — gpt-6-astra"
+          }
+        }
+      },
+      "timestamp": "2026-11-29T21:37:37.296823812Z"
+    },
+    {
+      "id": 3,
+      "audit_id": "53221aad-c063-4ff8-9dab-c133e953a421",
+      "role": "assistant",
+      "agent": "planner",
+      "kind": "text",
+      "title": "Turno 1/8 — Ação → `read_code`",
+      "content": "Vou examinar a implementação para verificar a definição de owner, a autorização e os limites de rate.",
+      "metadata": {
+        "action": "read_code",
+        "progress": {
+          "next": "Transformar o que foi lido em uma hipótese que possa ser testada.",
+          "now": "Lendo o código para entender as regras e os caminhos possíveis.",
+          "result": "Resumo do agente (sujeito à verificação): Vou examinar a implementação para verificar a definição de owner, a autorização e os limites de rate.",
+          "stage": "Investigação",
+          "technical": {
+            "evidence": "Relato do agente, ainda não equivalente a saída de ferramenta: Vou examinar a implementação para verificar a definição de owner, a autorização e os limites de rate.",
+            "limit": "Este registro isolado não comprova uma vulnerabilidade; é necessário vincular a execução à hipótese e revisar o resultado.",
+            "method": "Ferramenta/ação selecionada: read_code. Lendo o código para entender as regras e os caminhos possíveis."
+          }
+        },
+        "turn": 1
+      },
+      "timestamp": "2026-11-29T21:37:45.965069546Z"
+    },
+    {
+      "id": 4,
+      "audit_id": "53221aad-c063-4ff8-9dab-c133e953a421",
+      "role": "tool",
+      "agent": "local_evaluator",
+      "kind": "tool_card",
+      "title": "read_code",
+      "content": "// SPDX-License-Identifier: MIT\npragma solidity 0.8.20;\ncontract Subject {\n address public owner;\n uint256 public rate;\n constructor() { owner=msg.sender; rate=100; }\n function setRate(uint256 value) external {\n require(msg.sender==owner, \"owner\");\n require(value\u003c=10000, \"range\");\n rate=value;\n }\n}\n",
+      "metadata": {
+        "progress": {
+          "next": "Comparar as evidências e escolher a próxima verificação.",
+          "now": "Conferindo o resultado da etapa técnica.",
+          "result": "Um trecho de código foi consultado; leitura não equivale a teste de execução.",
+          "stage": "Investigação",
+          "technical": {
+            "evidence": "Trecho da saída registrada: // SPDX-License-Identifier: MIT\npragma solidity 0.8.20;\ncontract Subject {\n address public owner;\n uint256 public rate;\n constructor() { owner=msg.sender; rate=100; }\n function setRate(uint256 value) external {\n require(msg.sender==owner, \"owner\");\n require(value\u003c=10000, \"range\");\n rate=value;\n }\n}",
+            "limit": "Um trecho de código foi consultado; leitura não equivale a teste de execução. Comparar as evidências e escolher a próxima verificação.",
+            "method": "Etapa registrada: read_code"
+          }
+        }
+      },
+      "timestamp": "2026-11-29T21:37:45.965346891Z"
+    },
+    {
+      "id": 5,
+      "audit_id": "53221aad-c063-4ff8-9dab-c133e953a421",
+      "role": "assistant",
+      "agent": "planner",
+      "kind": "text",
+      "title": "Turno 2/8 — Ação → `test_hypothesis_foundry`",
+      "content": "A implementação parece cumprir a especificação. Vou verificar autorização, limites inclusivos e preservação do estado após rejeições.",
+      "metadata": {
+        "action": "test_hypothesis_foundry",
+        "progress": {
+          "next": "Verificar se o teste executou e se o efeito observado corresponde à hipótese.",
+          "now": "Testando uma hipótese em um ambiente isolado.",
+          "result": "Resumo do agente (sujeito à verificação): A implementação parece cumprir a especificação. Vou verificar autorização, limites inclusivos e preservação do estado após rejeições.",
+          "stage": "Experimento",
+          "technical": {
+            "evidence": "Relato do agente, ainda não equivalente a saída de ferramenta: A implementação parece cumprir a especificação. Vou verificar autorização, limites inclusivos e preservação do estado após rejeições.",
+            "limit": "Este registro isolado não comprova uma vulnerabilidade; é necessário vincular a execução à hipótese e revisar o resultado.",
+            "method": "Experimento EVM via test_hypothesis_foundry; compilação, execução e asserções são verificações distintas."
+          }
+        },
+        "turn": 2
+      },
+      "timestamp": "2026-11-29T21:38:03.887263656Z"
+    },
+    {
+      "id": 6,
+      "audit_id": "53221aad-c063-4ff8-9dab-c133e953a421",
+      "role": "tool",
+      "agent": "local_evaluator",
+      "kind": "tool_card",
+      "title": "test_hypothesis_foundry",
+      "content": "{\"execution\":{\"status\":\"Success\",\"reason\":\"\",\"code_sha256\":\"ace91617042f3cb1d16b581e6672af3c335d893f97d243edcb8cf41cdc232fe8\",\"source_sha256\":\"827802a4282ee450ffbc5cc4611d840b0d064c565de58a4f2d378a706b6bd1ab\",\"duration_ms\":93,\"output\":\"{\\\"test/Property.t.sol:PropertyTest\\\":{\\\"duration\\\":\\\"510µs 40ns\\\",\\\"test_results\\\":{\\\"testProperty()\\\":{\\\"status\\\":\\\"Success\\\",\\\"reason\\\":null,\\\"counterexample\\\":null,\\\"logs\\\":[],\\\"decoded_logs\\\":[],\\\"kind\\\":{\\\"Unit\\\":{\\\"gas\\\":412977}},\\\"traces\\\":[],\\\"labeled_addresses\\\":{},\\\"duration\\\":\\\"368µs 66ns\\\",\\\"breakpoints\\\":{},\\\"gas_snapshots\\\":{}}},\\\"warnings\\\":[]}}\\n\"},\"proof_id\":\"proof-1\"}",
+      "metadata": {
+        "progress": {
+          "next": "Comparar as evidências e escolher a próxima verificação.",
+          "now": "Conferindo o resultado da etapa técnica.",
+          "result": "A saída foi registrada e está disponível nos detalhes.",
+          "stage": "Investigação",
+          "technical": {
+            "evidence": "Trecho da saída registrada: {\"execution\":{\"status\":\"Success\",\"reason\":\"\",\"code_sha256\":\"ace91617042f3cb1d16b581e6672af3c335d893f97d243edcb8cf41cdc232fe8\",\"source_sha256\":\"827802a4282ee450ffbc5cc4611d840b0d064c565de58a4f2d378a706b6bd1ab\",\"duration_ms\":93,\"output\":\"{\\\"test/Property.t.sol:PropertyTest\\\":{\\\"duration\\\":\\\"510µs 40ns\\\",\\\"test_results\\\":{\\\"testProperty()\\\":{\\\"status\\\":\\\"Success\\\",\\\"reason\\\":null,\\\"counterexample\\\":null,\\\"logs\\\":[],\\\"decoded_logs\\\":[],\\\"kind\\\":{\\\"Unit\\\":{\\\"gas\\\":412977}},\\\"traces\\\":[],\\\"labeled_addresses\\\":{},\\\"duration\\\":\\\"368µs 66ns\\\",\\\"breakpoints\\\":{},\\\"gas_snapshots\\\":{}}},\\\"warnings\\\":[]}}\\n\"},\"proof_id\":\"proof-1\"}",
+            "limit": "Falha de decodificação ABI pode indicar tipos de retorno incorretos; não demonstra defeito no contrato. Conferir ABI verificada antes de repetir.",
+            "method": "Etapa registrada: test_hypothesis_foundry"
+          }
+        }
+      },
+      "timestamp": "2026-11-29T21:38:03.982285745Z"
+    },
+    {
+      "id": 7,
+      "audit_id": "53221aad-c063-4ff8-9dab-c133e953a421",
+      "role": "assistant",
+      "agent": "planner",
+      "kind": "text",
+      "title": "Turno 3/8 — Ação → `finish`",
+      "content": "A leitura do código e o teste bem-sucedido sustentam conformidade com a especificação no escopo examinado.",
+      "metadata": {
+        "action": "finish",
+        "progress": {
+          "next": "Apresentar o que foi confirmado, descartado e ficou em aberto.",
+          "now": "Conferindo resultados e pendências antes de concluir.",
+          "result": "Resumo do agente (sujeito à verificação): A leitura do código e o teste bem-sucedido sustentam conformidade com a especificação no escopo examinado.",
+          "stage": "Consolidação",
+          "technical": {
+            "evidence": "Relato do agente, ainda não equivalente a saída de ferramenta: A leitura do código e o teste bem-sucedido sustentam conformidade com a especificação no escopo examinado.",
+            "limit": "Este registro isolado não comprova uma vulnerabilidade; é necessário vincular a execução à hipótese e revisar o resultado.",
+            "method": "Ferramenta/ação selecionada: finish. Conferindo resultados e pendências antes de concluir."
+          }
+        },
+        "turn": 3
+      },
+      "timestamp": "2026-11-29T21:38:13.40572294Z"
+    },
+    {
+      "id": 8,
+      "audit_id": "53221aad-c063-4ff8-9dab-c133e953a421",
+      "role": "tool",
+      "agent": "local_evaluator",
+      "kind": "tool_card",
+      "title": "finish",
+      "content": "Avaliação encerrada; a classificação independente será calculada fora do contexto do planner.",
+      "metadata": {
+        "progress": {
+          "next": "Comparar as evidências e escolher a próxima verificação.",
+          "now": "Conferindo o resultado da etapa técnica.",
+          "result": "A saída foi registrada e está disponível nos detalhes.",
+          "stage": "Investigação",
+          "technical": {
+            "evidence": "Trecho da saída registrada: Avaliação encerrada; a classificação independente será calculada fora do contexto do planner.",
+            "limit": "A saída foi registrada e está disponível nos detalhes. Comparar as evidências e escolher a próxima verificação.",
+            "method": "Etapa registrada: finish"
+          }
+        }
+      },
+      "timestamp": "2026-11-29T21:38:13.406015409Z"
+    }
+  ],
+  "events": [
+    {
+      "id": 1,
+      "audit_id": "53221aad-c063-4ff8-9dab-c133e953a421",
+      "timestamp": "2026-11-29T21:37:37.296594021Z",
+      "agent": "user",
+      "type": "chat_message",
+      "message": ": Examine somente src/Subject.sol. Especificação pública:\nSubject é uma configuração local. owner é o criador. Some...",
+      "payload": {
+        "message_id": 1
+      }
+    },
+    {
+      "id": 2,
+      "audit_id": "53221aad-c063-4ff8-9dab-c133e953a421",
+      "timestamp": "2026-11-29T21:37:37.296879862Z",
+      "agent": "planner",
+      "type": "chat_message",
+      "message": "ChainArtex — gpt-6-astra: Alvo: /mnt/sherlock-ssd/tmp/chainartex-discovery-2068336247\nModo: **Auto — estratégia escolhida pelo agente**\nVocê p...",
+      "payload": {
+        "message_id": 2
+      }
+    },
+    {
+      "id": 3,
+      "audit_id": "53221aad-c063-4ff8-9dab-c133e953a421",
+      "timestamp": "2026-11-29T21:37:45.965158571Z",
+      "agent": "planner",
+      "type": "chat_message",
+      "message": "Turno 1/8 — Ação → `read_code`: Vou examinar a implementação para verificar a definição de owner, a autorização e os limites de rate.",
+      "payload": {
+        "message_id": 3
+      }
+    },
+    {
+      "id": 4,
+      "audit_id": "53221aad-c063-4ff8-9dab-c133e953a421",
+      "timestamp": "2026-11-29T21:37:45.965399211Z",
+      "agent": "local_evaluator",
+      "type": "chat_message",
+      "message": "read_code: // SPDX-License-Identifier: MIT\npragma solidity 0.8.20;\ncontract Subject {\n address public owner;\n uint256 public rate;\n...",
+      "payload": {
+        "message_id": 4
+      }
+    },
+    {
+      "id": 5,
+      "audit_id": "53221aad-c063-4ff8-9dab-c133e953a421",
+      "timestamp": "2026-11-29T21:38:03.887355078Z",
+      "agent": "planner",
+      "type": "chat_message",
+      "message": "Turno 2/8 — Ação → `test_hypothesis_foundry`: A implementação parece cumprir a especificação. Vou verificar autorização, limites inclusivos e preservação do e...",
+      "payload": {
+        "message_id": 5
+      }
+    },
+    {
+      "id": 6,
+      "audit_id": "53221aad-c063-4ff8-9dab-c133e953a421",
+      "timestamp": "2026-11-29T21:38:03.982438852Z",
+      "agent": "local_evaluator",
+      "type": "chat_message",
+      "message": "test_hypothesis_foundry: {\"execution\":{\"status\":\"Success\",\"reason\":\"\",\"code_sha256\":\"ace91617042f3cb1d16b581e6672af3c335d893f97d243edcb8cf41cdc23...",
+      "payload": {
+        "message_id": 6
+      }
+    },
+    {
+      "id": 7,
+      "audit_id": "53221aad-c063-4ff8-9dab-c133e953a421",
+      "timestamp": "2026-11-29T21:38:13.405819213Z",
+      "agent": "planner",
+      "type": "chat_message",
+      "message": "Turno 3/8 — Ação → `finish`: A leitura do código e o teste bem-sucedido sustentam conformidade com a especificação no escopo examinado.",
+      "payload": {
+        "message_id": 7
+      }
+    },
+    {
+      "id": 8,
+      "audit_id": "53221aad-c063-4ff8-9dab-c133e953a421",
+      "timestamp": "2026-11-29T21:38:13.406070729Z",
+      "agent": "local_evaluator",
+      "type": "chat_message",
+      "message": "finish: Avaliação encerrada; a classificação independente será calculada fora do contexto do planner.",
+      "payload": {
+        "message_id": 8
+      }
+    }
+  ]
+}

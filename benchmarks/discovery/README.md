@@ -88,3 +88,7 @@ O protocolo de inferência segue a documentação de saídas estruturadas do Cod
 https://developers.openai.com/cookbook/examples/codex/build_code_review_with_codex_sdk
 Configuração das ferramentas:
 https://learn.chatgpt.com/docs/config-file/config-reference
+
+## Medição registrada
+
+Resultados de duas repetições e evidências: [RESULTADOS.md](RESULTADOS.md).

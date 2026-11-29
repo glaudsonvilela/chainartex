@@ -1,0 +1,25 @@
+{
+  "cached_input_tokens": 22656,
+  "case_key": "ledger-b",
+  "control_sha256": "81e6cf2df6fde6dc071fc49ebc9d3dce1c714eb2133b697b0ecfebe61fbe8325",
+  "deadline": false,
+  "duration_ms": 31189,
+  "id": "case-005",
+  "input_tokens": 30422,
+  "outcome": {
+    "known_vulnerable": false,
+    "decision": "no_finding",
+    "score": {
+      "class": "TN",
+      "reason": "no finding reported on control",
+      "proof_verified": false
+    }
+  },
+  "output_tokens": 629,
+  "rejected_actions": 0,
+  "repetition": 2,
+  "source_sha256": "81e6cf2df6fde6dc071fc49ebc9d3dce1c714eb2133b697b0ecfebe61fbe8325",
+  "status": "completed",
+  "turns": 3,
+  "usage_complete": true
+}

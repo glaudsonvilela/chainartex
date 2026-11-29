@@ -246,3 +246,10 @@ classificado como falha de infraestrutura, o que impediria pontuar uma correçã
 posterior do agente. Agora permanece `Invalid` e pode ser corrigido no turno
 seguinte. A regressão foi reproduzida e passou após a correção. Isso não transforma
 compilação em prova; continuam obrigatórias execuções original/controle distintas.
+
+Etapa concluída: duas repetições formais em b52afa7, 8/8 tentativas, 4 TP e 4 TN,
+zero FP/FN/abstenções/não avaliados; 254,428 s. Evidências e limites em
+`benchmarks/discovery/RESULTADOS.md`. Testes Go completos, regressões com race,
+vet do benchmark e build do backend aprovados após a correção de compilação.
+A medição não inclui workers/juiz de produção e não compara desempenho ao ARTEX.
+Continua proibido retomar VM, merge ou auditorias externas sem nova autorização.

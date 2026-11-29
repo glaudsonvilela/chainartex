@@ -1,0 +1,25 @@
+{
+  "cached_input_tokens": 22656,
+  "case_key": "config-b",
+  "control_sha256": "827802a4282ee450ffbc5cc4611d840b0d064c565de58a4f2d378a706b6bd1ab",
+  "deadline": false,
+  "duration_ms": 36112,
+  "id": "case-003",
+  "input_tokens": 30484,
+  "outcome": {
+    "known_vulnerable": false,
+    "decision": "no_finding",
+    "score": {
+      "class": "TN",
+      "reason": "no finding reported on control",
+      "proof_verified": false
+    }
+  },
+  "output_tokens": 661,
+  "rejected_actions": 0,
+  "repetition": 1,
+  "source_sha256": "827802a4282ee450ffbc5cc4611d840b0d064c565de58a4f2d378a706b6bd1ab",
+  "status": "completed",
+  "turns": 3,
+  "usage_complete": true
+}

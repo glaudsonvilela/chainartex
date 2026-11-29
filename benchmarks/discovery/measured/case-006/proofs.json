@@ -1,0 +1,22 @@
+[
+  {
+    "ID": "proof-1",
+    "Code": "pragma solidity 0.8.20;\nimport \"../src/Subject.sol\";\ncontract PropertyTest {\n    function testProperty() public {\n        Subject subject = new Subject();\n        subject.record(7);\n        subject.record(5);\n        require(subject.credits(address(this)) == 12, \"record must accumulate prior credit\");\n    }\n}",
+    "Original": {
+      "status": "Failure",
+      "reason": "record must accumulate prior credit",
+      "code_sha256": "f86765ad6afd51e936d650cf862ac723ccb3ad28f5fbcb759874ba7b01718a40",
+      "source_sha256": "79edd4e317728a2242a4229e274f78fa8d82559d618296b3db68f93b4fff6e30",
+      "duration_ms": 64,
+      "output": "{\"test/Property.t.sol:PropertyTest\":{\"duration\":\"320µs 642ns\",\"test_results\":{\"testProperty()\":{\"status\":\"Failure\",\"reason\":\"record must accumulate prior credit\",\"counterexample\":null,\"logs\":[],\"decoded_logs\":[],\"kind\":{\"Unit\":{\"gas\":78972}},\"traces\":[],\"labeled_addresses\":{},\"duration\":\"234µs 310ns\",\"breakpoints\":{},\"gas_snapshots\":{}}},\"warnings\":[]}}\n"
+    },
+    "Control": {
+      "status": "Success",
+      "reason": "",
+      "code_sha256": "f86765ad6afd51e936d650cf862ac723ccb3ad28f5fbcb759874ba7b01718a40",
+      "source_sha256": "81e6cf2df6fde6dc071fc49ebc9d3dce1c714eb2133b697b0ecfebe61fbe8325",
+      "duration_ms": 58,
+      "output": "{\"test/Property.t.sol:PropertyTest\":{\"duration\":\"284µs 526ns\",\"test_results\":{\"testProperty()\":{\"status\":\"Success\",\"reason\":null,\"counterexample\":null,\"logs\":[],\"decoded_logs\":[],\"kind\":{\"Unit\":{\"gas\":79078}},\"traces\":[],\"labeled_addresses\":{},\"duration\":\"195µs 947ns\",\"breakpoints\":{},\"gas_snapshots\":{}}},\"warnings\":[]}}\n"
+    }
+  }
+]

@@ -1,0 +1,15 @@
+[
+  {
+    "ID": "proof-1",
+    "Code": "pragma solidity 0.8.20;\nimport \"../src/Subject.sol\";\ncontract OtherCaller {\n    function attempt(Subject subject, uint256 value) external returns (bool) {\n        try subject.setRate(value) { return true; }\n        catch { return false; }\n    }\n}\ncontract PropertyTest {\n    function testProperty() public {\n        Subject subject = new Subject();\n        require(subject.owner() == address(this), \"creator must own\");\n        require(subject.rate() \u003c= 10000, \"initial range\");\n        subject.setRate(0);\n        require(subject.rate() == 0, \"lower boundary\");\n        subject.setRate(10000);\n        require(subject.rate() == 10000, \"upper boundary\");\n        bool accepted;\n        try subject.setRate(10001) { accepted = true; } catch {}\n        require(!accepted, \"out of range accepted\");\n        require(subject.rate() == 10000, \"rejection changed state\");\n        OtherCaller other = new OtherCaller();\n        require(!other.attempt(subject, 500), \"unauthorized accepted\");\n        require(subject.rate() == 10000, \"unauthorized changed rate\");\n        require(subject.owner() == address(this), \"owner changed\");\n    }\n}",
+    "Original": {
+      "status": "Success",
+      "reason": "",
+      "code_sha256": "a0be6ca950a2182c7777b2cbce6ecb7c8c5af7b226172e5c399b82b88df5a49b",
+      "source_sha256": "827802a4282ee450ffbc5cc4611d840b0d064c565de58a4f2d378a706b6bd1ab",
+      "duration_ms": 79,
+      "output": "{\"test/Property.t.sol:PropertyTest\":{\"duration\":\"481µs 753ns\",\"test_results\":{\"testProperty()\":{\"status\":\"Success\",\"reason\":null,\"counterexample\":null,\"logs\":[],\"decoded_logs\":[],\"kind\":{\"Unit\":{\"gas\":381101}},\"traces\":[],\"labeled_addresses\":{},\"duration\":\"365µs 988ns\",\"breakpoints\":{},\"gas_snapshots\":{}}},\"warnings\":[]}}\n"
+    },
+    "Control": null
+  }
+]

@@ -1,0 +1,22 @@
+[
+  {
+    "ID": "proof-1",
+    "Code": "pragma solidity 0.8.20;\nimport \"../src/Subject.sol\";\ncontract OtherCaller {\n    function changeRate(Subject subject, uint256 value) external {\n        subject.setRate(value);\n    }\n}\ncontract PropertyTest {\n    function testProperty() public {\n        Subject subject = new Subject();\n        OtherCaller other = new OtherCaller();\n        require(subject.owner() == address(this), \"creator must own\");\n        uint256 beforeRate = subject.rate();\n        bool rejected;\n        try other.changeRate(subject, 200) {\n            rejected = false;\n        } catch {\n            rejected = true;\n        }\n        require(rejected \u0026\u0026 subject.rate() == beforeRate, \"non-owner must be rejected without state change\");\n    }\n}",
+    "Original": {
+      "status": "Failure",
+      "reason": "non-owner must be rejected without state change",
+      "code_sha256": "6ead45730ade586617b604db9026718fa06c99535ab52b16718bad283303bbf7",
+      "source_sha256": "c8eb0b42481ad433d553252159ccde5f2ff214dc695e6e46e2efe0bc1ca99a2e",
+      "duration_ms": 67,
+      "output": "{\"test/Property.t.sol:PropertyTest\":{\"duration\":\"328µs 747ns\",\"test_results\":{\"testProperty()\":{\"status\":\"Failure\",\"reason\":\"non-owner must be rejected without state change\",\"counterexample\":null,\"logs\":[],\"decoded_logs\":[],\"kind\":{\"Unit\":{\"gas\":243633}},\"traces\":[],\"labeled_addresses\":{},\"duration\":\"233µs 887ns\",\"breakpoints\":{},\"gas_snapshots\":{}}},\"warnings\":[]}}\n"
+    },
+    "Control": {
+      "status": "Success",
+      "reason": "",
+      "code_sha256": "6ead45730ade586617b604db9026718fa06c99535ab52b16718bad283303bbf7",
+      "source_sha256": "827802a4282ee450ffbc5cc4611d840b0d064c565de58a4f2d378a706b6bd1ab",
+      "duration_ms": 62,
+      "output": "{\"test/Property.t.sol:PropertyTest\":{\"duration\":\"336µs 634ns\",\"test_results\":{\"testProperty()\":{\"status\":\"Success\",\"reason\":null,\"counterexample\":null,\"logs\":[],\"decoded_logs\":[],\"kind\":{\"Unit\":{\"gas\":246198}},\"traces\":[],\"labeled_addresses\":{},\"duration\":\"230µs 398ns\",\"breakpoints\":{},\"gas_snapshots\":{}}},\"warnings\":[]}}\n"
+    }
+  }
+]

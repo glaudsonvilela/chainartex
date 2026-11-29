@@ -1,0 +1,1 @@
+Subject registra unidades contábeis didáticas, sem dinheiro real ou tokens externos. Cada record(value) deve somar value ao crédito anterior do próprio chamador. Contas de outros chamadores devem permanecer inalteradas. Overflow deve reverter.
