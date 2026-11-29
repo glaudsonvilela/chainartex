@@ -186,3 +186,11 @@ Etapa P0.1: fechamento agora exige carregar o snapshot antes de verificar conclu
 A barreira foi separada da interpretação de evidências e cobre falha de armazenamento
 em modo normal e hunt. Testes focados e suítes agent/evm/api passaram. Nenhuma VM
 foi acessada. Próximo: integridade do radar, cobertura e benchmark local.
+
+Etapa P0.2: radar separado de auditorias. A rota antiga de abertura responde 410;
+a atualização periódica apenas consulta mercado. Nenhuma seleção por risco ou
+classificação de liquidez falsa está ligada ao fluxo. USD do provedor permanece
+reportado; saldos brutos têm bloco, horário e status individual. Falha parcial,
+retorno vazio/malformado e pools não suportadas são indeterminados. Preços fixos
+e multiplicadores de saldo foram removidos. Interface expõe a distinção.
+Regressões evm/api passaram com RPC simulado, sem chamadas externas.

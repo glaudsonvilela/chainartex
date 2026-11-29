@@ -49,6 +49,11 @@ type RadarCandidate = {
   pool_address?: string;
   dex_id?: string;
   liquidity_usd: number;
+  liquidity_status?: string;
+  observation_status?: string;
+  observation_reason?: string;
+  observed_block?: string;
+  quote_balances?: { token: string; raw_balance?: string; status: string; decimals: number }[];
   volume_24h_usd: number;
   fdv_usd?: number;
   created_at: string;
@@ -191,12 +196,10 @@ export default function ArtexWeb3Console() {
   const [radarChains, setRadarChains] = useState<string[]>(["base", "arbitrum", "bsc", "ethereum", "optimism", "polygon"]);
   const [radarMinLiq, setRadarMinLiq] = useState<number>(1000);
   const [radarMaxAgeHours, setRadarMaxAgeHours] = useState<number>(48);
-  const [radarOnlyHighRisk, setRadarOnlyHighRisk] = useState<boolean>(false);
   const [radarLoading, setRadarLoading] = useState<boolean>(false);
   const [radarError, setRadarError] = useState<string>("");
   const [radarResult, setRadarResult] = useState<RadarScanResult | null>(null);
   const [radarAutoPilot, setRadarAutoPilot] = useState<RadarAutoPilotStatus | null>(null);
-  const [launchingRadarId, setLaunchingRadarId] = useState<string>("");
 
   const didAutoSelectRef = useRef(false);
   const didChooseLLMProviderRef = useRef(false);
@@ -535,7 +538,7 @@ export default function ArtexWeb3Console() {
             chains: radarChains,
             min_liquidity_usd: radarMinLiq >= 100 ? radarMinLiq : 1000,
             max_age_hours: radarMaxAgeHours,
-            only_high_risk: radarOnlyHighRisk,
+            only_high_risk: false,
             limit: 30,
           }),
         }),
@@ -569,7 +572,7 @@ export default function ArtexWeb3Console() {
             chains: radarChains,
             min_liquidity_usd: radarMinLiq >= 100 ? radarMinLiq : 1000,
             max_age_hours: radarMaxAgeHours,
-            only_high_risk: true,
+            only_high_risk: false,
             limit: 25,
           },
         }),
@@ -580,33 +583,6 @@ export default function ArtexWeb3Console() {
       }
     } catch {
       // ignore
-    }
-  }
-
-  async function auditRadarCandidate(cand: RadarCandidate) {
-    if (launchingRadarId) return;
-    setLaunchingRadarId(cand.id);
-    setRadarError("");
-    try {
-      const res = await fetch(`${API_BASE}/api/radar/audit`, {
-        method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ candidate: cand, hunt_mode: true }),
-      });
-      if (!res.ok) {
-        const errBody = await res.json().catch(() => null);
-        throw new Error(errBody?.error || "Não foi possível iniciar a auditoria do contrato.");
-      }
-      const created: AuditSession = await res.json();
-      didAutoSelectRef.current = true;
-      selectAudit(created.id);
-      setSection("chat");
-      await refreshList();
-      await loadSnapshot(created.id);
-    } catch (e) {
-      setRadarError(e instanceof Error ? e.message : "Falha ao lançar auditoria.");
-    } finally {
-      setLaunchingRadarId("");
     }
   }
 
@@ -841,7 +817,7 @@ export default function ArtexWeb3Console() {
             <Layers size={15} color="#34d399" />
             <span>
               {section === "chat" && (snapshot ? snapshot.session.name : "Nova Missão Autônoma")}
-              {section === "radar" && "Live EVM Radar — Contratos Recém-Lançados ($1k+ Liquidez)"}
+              {section === "radar" && "Radar — Monitoramento de mercado"}
               {section === "exploration_graph" && "Exploration Graph"}
               {section === "asset_graph" && "Asset Graph & Protocol Coverage"}
               {section === "findings" && "Achados e evidências"}
@@ -1171,7 +1147,7 @@ export default function ArtexWeb3Console() {
                 <div className="panel-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <Radar size={15} color="#22d3ee" />
-                    <span>Scanner Multi-Chain de Novos Contratos & Pools (Pré-Triagem de Bytecode On-Chain)</span>
+                    <span>Dados reportados pelo mercado e observações independentes</span>
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <button
@@ -1187,7 +1163,7 @@ export default function ArtexWeb3Console() {
                     >
                       <Zap size={13} color={radarAutoPilot?.enabled ? "#09090b" : "#34d399"} />
                       <span>
-                        Auto-Pilot Hunter 24/7: {radarAutoPilot?.enabled ? "ATIVO (a cada 5 min)" : "DESLIGADO"}
+                        Atualização de mercado: {radarAutoPilot?.enabled ? "ATIVO (a cada 5 min)" : "DESLIGADO"}
                       </span>
                     </button>
                     <button
@@ -1236,7 +1212,7 @@ export default function ArtexWeb3Console() {
 
                     <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "flex-end" }}>
                       <div>
-                        <div className="muted" style={{ fontSize: 11, marginBottom: 4 }}>Liquidez Mínima (USD)</div>
+                        <div className="muted" style={{ fontSize: 11, marginBottom: 4 }}>Liquidez reportada mínima (USD)</div>
                         <select
                           style={{ width: 155 }}
                           value={radarMinLiq}
@@ -1266,15 +1242,7 @@ export default function ArtexWeb3Console() {
                         </select>
                       </div>
 
-                      <label style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12.5, paddingBottom: 6, cursor: "pointer" }}>
-                        <input
-                          type="checkbox"
-                          style={{ width: "auto" }}
-                          checked={radarOnlyHighRisk}
-                          onChange={(e) => setRadarOnlyHighRisk(e.target.checked)}
-                        />
-                        <span>Apenas Contratos com Sinais de Risco Alto/Crítico (Score ≥ 45)</span>
-                      </label>
+
                     </div>
                   </div>
 
@@ -1294,7 +1262,7 @@ export default function ArtexWeb3Console() {
                       }}
                     >
                       <span>
-                        <strong style={{ color: "#34d399" }}>Auto-Pilot Ativo:</strong> O ChainArtex varre as redes selecionadas a cada 5 minutos e inicia automaticamente auditorias profundas com Anvil Fork nos contratos recém-lançados de maior risco.
+                        <strong style={{ color: "#34d399" }}>Monitoramento ativo:</strong> Atualiza somente dados de mercado a cada 5 minutos. Não inicia auditorias.
                       </span>
                       {radarAutoPilot.last_target && (
                         <span className="mono muted">Último alvo: {radarAutoPilot.last_target}</span>
@@ -1318,7 +1286,7 @@ export default function ArtexWeb3Console() {
                   </span>
                   {radarResult && (
                     <span className="mono muted" style={{ fontSize: 11 }}>
-                      Varredura RPC + Bytecode concluída em {(radarResult.duration_ms / 1000).toFixed(1)}s
+                      Consulta de mercado concluída em {(radarResult.duration_ms / 1000).toFixed(1)}s
                     </span>
                   )}
                 </div>
@@ -1369,12 +1337,12 @@ export default function ArtexWeb3Console() {
                               <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                                 <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
                                   <span className={`pill ${sevClass}`}>
-                                    RISK {c.risk_score}/100 ({c.risk_level.toUpperCase()})
+                                    USD não verificado
                                   </span>
                                   <span className="pill pill-cyan">{c.chain.toUpperCase()}</span>
                                   <strong style={{ fontSize: 14.5, color: "#f4f4f5" }}>{c.name}</strong>
                                   <span className="pill pill-green" style={{ fontSize: 11.5 }}>
-                                    Liquidez: ${c.liquidity_usd.toLocaleString()} USD
+                                    Liquidez reportada: ${c.liquidity_usd.toLocaleString()} USD
                                   </span>
                                   {c.volume_24h_usd > 0 && (
                                     <span className="pill pill-zinc">
@@ -1382,8 +1350,8 @@ export default function ArtexWeb3Console() {
                                     </span>
                                   )}
                                   <span className="pill pill-zinc">{ageLabel}</span>
-                                  <span className="pill pill-zinc">{c.code_size_bytes.toLocaleString()} bytes</span>
-                                  {c.is_proxy && <span className="pill sev-high">EIP-1967 PROXY</span>}
+                                  <span className="pill pill-zinc">Fonte: {c.source}</span>
+                                  
                                 </div>
 
                                 <div className="mono muted" style={{ fontSize: 11.5, display: "flex", gap: 14, flexWrap: "wrap", marginTop: 2 }}>
@@ -1404,21 +1372,17 @@ export default function ArtexWeb3Console() {
                                 </div>
                               </div>
 
-                              <button
-                                type="button"
-                                className="btn-primary"
-                                disabled={launchingRadarId === c.id}
-                                onClick={() => auditRadarCandidate(c)}
-                                style={{ flexShrink: 0, padding: "8px 13px" }}
-                              >
-                                <Zap size={13} />
-                                <span>
-                                  {launchingRadarId === c.id ? "Iniciando Fork..." : "⚡ Auditar com Anvil Fork"}
-                                </span>
-                              </button>
+
                             </div>
 
-                            {/* RISK SIGNALS & SELECTORS */}
+                            <div className="muted">
+                              Saldos: {c.observation_status === "observed" ? "observados" : "indeterminados"}
+                              {c.observed_block && ` • bloco ${c.observed_block}`}. {c.observation_reason}
+                              {(c.quote_balances || []).map((q) => (
+                                <div key={q.token} className="mono">{q.token}: {q.status === "observed" ? `${q.raw_balance} unidades brutas (${q.decimals} decimais configurados)` : "indeterminado"}</div>
+                              ))}
+                            </div>
+                            {/* Legacy metadata, absent from market-only responses. */}
                             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                               {(c.risk_signals || []).map((sig, i) => (
                                 <span
