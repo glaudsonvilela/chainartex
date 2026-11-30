@@ -38,9 +38,12 @@ func paceRequest(ctx context.Context, minGap time.Duration) error {
 }
 
 type Message struct {
-	Role     string `json:"role"` // system, user, assistant
-	Content  string `json:"content"`
-	Operator bool   `json:"-"` // Actual operator input, retained across context compaction.
+	Role       string     `json:"role"` // system, user, assistant
+	Content    string     `json:"content"`
+	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
+	ToolCallID string     `json:"tool_call_id,omitempty"`
+	IsError    bool       `json:"is_error,omitempty"`
+	Operator   bool       `json:"-"` // Actual operator input, retained across context compaction.
 }
 
 type Response struct {
@@ -182,15 +185,10 @@ func (c *Client) ChatHistory(ctx context.Context, messages []Message) (Response,
 }
 
 func (c *Client) chatOpenAICompatHistory(ctx context.Context, messages []Message) (Response, error) {
-	// Sanitize messages: Mistral/OpenAI-compat APIs return HTTP 400 if any message has empty content!
-	cleanMsgs := make([]Message, 0, len(messages))
-	for _, m := range messages {
-		content := m.Content
-		if strings.TrimSpace(content) == "" {
-			content = "(sem conteúdo)"
-		}
-		cleanMsgs = append(cleanMsgs, Message{Role: m.Role, Content: content})
+	if err := ValidateToolHistory(messages); err != nil {
+		return Response{}, err
 	}
+	cleanMsgs := openAIMessages(messages)
 
 	useStream := c.Provider == "nvidia"
 	payload := map[string]any{
@@ -282,7 +280,8 @@ func (c *Client) chatOpenAICompatHistory(ctx context.Context, messages []Message
 		if tokens == 0 {
 			charSum := len(outContent) + len(streamedReasoning)
 			for _, m := range cleanMsgs {
-				charSum += len(m.Content)
+				encoded, _ := json.Marshal(m)
+				charSum += len(encoded)
 			}
 			tokens = charSum / 4
 		}
@@ -342,7 +341,8 @@ func (c *Client) chatOpenAICompatHistory(ctx context.Context, messages []Message
 	if tokens == 0 {
 		charSum := len(outContent)
 		for _, m := range cleanMsgs {
-			charSum += len(m.Content)
+			encoded, _ := json.Marshal(m)
+			charSum += len(encoded)
 		}
 		tokens = charSum / 4
 	}
@@ -358,6 +358,9 @@ func (c *Client) chatOpenAICompatHistory(ctx context.Context, messages []Message
 
 func (c *Client) chatAnthropicHistory(ctx context.Context, messages []Message) (Response, error) {
 	var systemParts []string
+	if err := ValidateToolHistory(messages); err != nil {
+		return Response{}, err
+	}
 	var convo []Message
 	for _, m := range messages {
 		if m.Role == "system" {
@@ -371,7 +374,7 @@ func (c *Client) chatAnthropicHistory(ctx context.Context, messages []Message) (
 		"model":      c.Model,
 		"max_tokens": 3072,
 		"system":     strings.Join(systemParts, "\n\n"),
-		"messages":   convo,
+		"messages":   anthropicMessages(convo),
 	}
 	if c.maxOutputTokens > 0 {
 		payload["max_tokens"] = c.maxOutputTokens

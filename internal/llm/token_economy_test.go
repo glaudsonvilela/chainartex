@@ -60,7 +60,7 @@ func TestConversationSummaryReuseAndAccounting(t *testing.T) {
 		t.Fatalf("calls=%d", len(calls))
 	}
 	view := calls[1].Messages
-	if view[0].Content != withSherlockSystemPrompt(history)[0].Content || view[1] != history[1] {
+	if view[0].Content != withSherlockSystemPrompt(history)[0].Content || !reflect.DeepEqual(view[1], history[1]) {
 		t.Fatal("lost system or objective")
 	}
 	if !reflect.DeepEqual(view[len(view)-8:], history[len(history)-8:]) {
