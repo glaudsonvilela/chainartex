@@ -52,8 +52,18 @@ var globalRadarManager = &radarAutoPilotManager{
 func (s *Server) handleRadarScan(w http.ResponseWriter, r *http.Request) {
 	var filter evm.RadarFilter
 	if r.Method == http.MethodPost && r.Body != nil {
-		_ = json.NewDecoder(r.Body).Decode(&filter)
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&filter); err != nil {
+			writeErr(w, http.StatusBadRequest, "Filtro inválido")
+			return
+		}
 	} else {
+		filter.LiquidityMode = r.URL.Query().Get("liquidity_mode")
+		if minimum := r.URL.Query().Get("min_reserve_usdc"); minimum != "" {
+			if _, err := fmt.Sscan(minimum, &filter.MinReserveUSDC); err != nil {
+				writeErr(w, http.StatusBadRequest, "Reserva mínima inválida")
+				return
+			}
+		}
 		if ch := strings.TrimSpace(r.URL.Query().Get("chains")); ch != "" {
 			filter.Chains = strings.Split(ch, ",")
 		}

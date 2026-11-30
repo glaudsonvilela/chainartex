@@ -49,6 +49,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/config", s.handleConfig)
 	s.mux.HandleFunc("GET /api/audits", s.handleListAudits)
 	s.mux.HandleFunc("POST /api/audits", s.handleCreateAudit)
+	s.mux.HandleFunc("POST /api/local-verifications", s.handleLocalVerification)
 	s.mux.HandleFunc("POST /api/chat/start", s.handleChatStart)
 	s.mux.HandleFunc("GET /api/audits/{id}", s.handleGetAudit)
 	s.mux.HandleFunc("GET /api/audits/{id}/delta", s.handleGetAuditDelta)
