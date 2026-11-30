@@ -102,7 +102,7 @@ func GenerateAndRunInvariants(
 
 	cmd := exec.CommandContext(runCtx, forgeBin, "test", "--match-path", res.SourceFile, "-vv")
 	cmd.Dir = sandboxDir
-	cmd.Env = append(os.Environ(), "FOUNDRY_OFFLINE=true")
+	cmd.Env = buildSanitizedSandboxEnv("unit", sandboxDir)
 
 	var out bytes.Buffer
 	cmd.Stdout = &out
@@ -282,6 +282,11 @@ contract ChainArtexInvariantsTest {
 }
 
 func copyProjectForSandbox(src, dst string) error {
+	root, err := os.OpenRoot(src)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
 	skip := map[string]bool{".git": true, "out": true, "cache": true, "node_modules": true}
 	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -301,7 +306,7 @@ func copyProjectForSandbox(src, dst string) error {
 		if d.IsDir() {
 			return os.MkdirAll(target, 0755)
 		}
-		data, err := os.ReadFile(path)
+		data, err := root.ReadFile(rel)
 		if err != nil {
 			return err
 		}

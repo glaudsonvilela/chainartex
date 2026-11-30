@@ -91,6 +91,11 @@ func findSystemForgeStdDir() string {
 // and runs unit, stateful fuzz, or local fork tests inside an OS-isolated boundary.
 func RunAdversarialSandbox(ctx context.Context, opts SandboxExecOptions) SandboxExecResult {
 	res := SandboxExecResult{Mode: opts.Mode}
+	// Validate at the filesystem boundary, even when callers sanitize names.
+	if !validSandboxTestName(opts.TestName) {
+		res.Output = "invalid test name: use 1-128 ASCII letters, digits or underscores"
+		return res
+	}
 	if res.Mode == "" {
 		res.Mode = "unit"
 	}
@@ -327,8 +332,27 @@ func detectAutoRemappings(sandboxDir, srcDir string) []string {
 	return remaps
 }
 
-// stageRepoPreserveDependencies copies Solidity files + vendored dependencies (skipping only heavy non-Solidity folders & .git).
+// validSandboxTestName accepts a filename component, never a path.
+func validSandboxTestName(name string) bool {
+	if len(name) == 0 || len(name) > 128 {
+		return false
+	}
+	for _, c := range name {
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// stageRepoPreserveDependencies confines copied source reads to the repository.
+// Vendored dependency directory links retain their existing behavior.
 func stageRepoPreserveDependencies(src, dst string) error {
+	root, err := os.OpenRoot(src)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
 	skip := map[string]bool{".git": true, "out": true, "cache": true, "artifacts": true, "releases": true, "deployments": true}
 	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -354,7 +378,7 @@ func stageRepoPreserveDependencies(src, dst string) error {
 		if ext != ".sol" && d.Name() != "foundry.toml" && d.Name() != "remappings.txt" {
 			return nil
 		}
-		b, err := os.ReadFile(path)
+		b, err := root.ReadFile(rel)
 		if err != nil {
 			return err
 		}
