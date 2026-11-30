@@ -111,3 +111,37 @@ func TestExplorationViewConsistentDuringWrites(t *testing.T) {
 		t.Fatal(readErr)
 	}
 }
+
+func TestEvidenceSnapshotStrictAndIndependentOfChat(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "evidence.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.EvidenceSnapshot(context.Background(), "missing"); err == nil {
+		t.Fatal("missing audit treated as empty successful evidence")
+	}
+	if err := s.CreateAudit(graph.AuditSession{ID: "fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpsertExplorationNode(graph.ExplorationNode{ID: "run", AuditID: "fixture", Evidence: map[string]any{"passed": true}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"chat_messages", "events"} {
+		if _, err := s.db.Exec("DROP TABLE " + table); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snap, err := s.EvidenceSnapshot(context.Background(), "fixture")
+	if err != nil || snap.Session.ID != "fixture" || len(snap.ExplorationNodes) != 1 || len(snap.Messages) != 0 || len(snap.Events) != 0 {
+		t.Fatalf("graph snapshot depended on chats: %v", err)
+	}
+	// Valid-looking prefix followed by malformed evidence must not be partially used.
+	if _, err := s.db.Exec(`UPDATE exploration_nodes SET evidence_json='{"compiled":true,"passed":true,broken}' WHERE id='run'`); err != nil {
+		t.Fatal(err)
+	}
+	snap, err = s.EvidenceSnapshot(context.Background(), "fixture")
+	if err == nil || len(snap.ExplorationNodes) != 0 {
+		t.Fatal("partial malformed evidence escaped fail-closed reader")
+	}
+}
