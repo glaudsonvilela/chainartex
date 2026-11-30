@@ -31,8 +31,18 @@ func testCampaignRouting(t *testing.T, fastWorkers bool) {
 			} `json:"messages"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
-		if len(req.Tools) > 0 {
-			t.Error("text-action worker received incompatible planner-native catalog")
+		if len(req.Tools) == 0 {
+			t.Error("Norma local worker did not receive its bound tool registry")
+		}
+		allowed := map[string]bool{}
+		for _, spec := range workerNormaSpecs() {
+			allowed[spec.Name] = true
+		}
+		for _, entry := range req.Tools {
+			definition := entry.(map[string]any)["function"].(map[string]any)
+			if !allowed[definition["name"].(string)] {
+				t.Error("worker received unbound planner tool")
+			}
 		}
 		prompt := ""
 		for _, m := range req.Messages {

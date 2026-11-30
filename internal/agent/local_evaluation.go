@@ -14,6 +14,7 @@ import (
 // unified planner loop. It is not exposed by the server or persisted in config.
 // Tools are a closed evaluator-owned adapter: no ordinary tool can fall through.
 type LocalEvaluation struct {
+	Tools  []llm.ToolSpec
 	Root   string
 	Prompt string
 	Infer  func(context.Context, []llm.Message) (llm.Response, error)

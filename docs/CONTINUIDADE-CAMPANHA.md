@@ -417,3 +417,19 @@ comum após adaptação dos resultados tipados. Não afirmar implementação de 
 as diferenças nem paridade com ARTEX. Ver `docs/NORMA-INTEGRACAO.md` para uso,
 componentes da biblioteca, limitações e comandos de verificação. VM permanece no
 estado anteriormente implantado; não confundir publicação do código com ativação.
+
+## Núcleo local conduzido pela Norma — etapa em validação
+
+Branch `feat/norma-local-core`, baseada em `b637083`. Pedido posterior: aproximar
+o núcleo do ARTEX mantendo adaptação blockchain. Migração efetiva do planejador
+local limitado, workers ancorados locais, prover local e benchmark para sessões
+Norma; despacho Solidity extraído em callbacks, esquemas vinculados por papel.
+Ponte preserva cliente/provedor configurado e separa total de tokens conhecido de
+breakdown desconhecido. Preservados contexto salvo e gastos na retomada, gates de
+finish, fila e revisão de evidências. Ferramentas externas não são registradas no
+núcleo local, e quests fora da raiz são recusadas antes de reenvio.
+
+Modo contínuo e fluxos externos não foram migrados nem ampliados. Não afirmar
+cópia integral ou paridade com ARTEX. Ainda há handlers retornando texto cujo
+status fica indeterminado; revisão/execução/prova continuam separados. Não houve
+implantação, merge, leitura de conversas pelo assistente ou auditoria externa.
