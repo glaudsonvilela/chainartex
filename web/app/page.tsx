@@ -53,6 +53,7 @@ type RadarCandidate = {
   observation_status?: string;
   observation_reason?: string;
   observed_block?: string;
+  reserve_evidence?: { status: string; reason: string; reserve_usdc?: string; block?: string; observed_at: string };
   quote_balances?: { token: string; raw_balance?: string; status: string; decimals: number }[];
   volume_24h_usd: number;
   fdv_usd?: number;
@@ -71,6 +72,8 @@ type RadarCandidate = {
 };
 
 type RadarScanResult = {
+  reports_found: number; inspected: number; not_inspected: number; qualified: number; excluded: Record<string, number>;
+  filter: {liquidity_mode: string; min_reserve_usdc: number; min_liquidity_usd: number};
   scanned_at: string;
   duration_ms: number;
   total_discovered: number;
@@ -194,6 +197,14 @@ export default function ArtexWeb3Console() {
 
   // Live EVM Radar State ($1k+ Liquidity New Contracts)
   const [radarChains, setRadarChains] = useState<string[]>(["base", "arbitrum", "bsc", "ethereum", "optimism", "polygon"]);
+  const [radarMode, setRadarMode] = useState("reserve_usdc");
+  const verificationPanelRef = useRef<HTMLDivElement | null>(null);
+  const [verificationLabel, setVerificationLabel] = useState("");
+  const [verificationPath, setVerificationPath] = useState("");
+  const [verificationAuthorized, setVerificationAuthorized] = useState(false);
+  const [verificationBusy, setVerificationBusy] = useState(false);
+  const [verificationError, setVerificationError] = useState("");
+  useEffect(() => { if (verificationLabel) verificationPanelRef.current?.scrollIntoView({behavior:"smooth",block:"start"}); }, [verificationLabel]);
   const [radarMinLiq, setRadarMinLiq] = useState<number>(1000);
   const [radarMaxAgeHours, setRadarMaxAgeHours] = useState<number>(48);
   const [radarLoading, setRadarLoading] = useState<boolean>(false);
@@ -522,7 +533,25 @@ export default function ArtexWeb3Console() {
   }
 
   function toggleRadarChain(ch: string) {
+    setRadarResult(null);
     setRadarChains((prev) => (prev.includes(ch) ? (prev.length > 1 ? prev.filter((x) => x !== ch) : prev) : [...prev, ch]));
+  }
+
+  async function startLocalVerification() {
+    if (!verificationAuthorized || !verificationPath.startsWith("/") || verificationBusy) return;
+    setVerificationBusy(true); setVerificationError("");
+    try {
+      const res = await fetch(`${API_BASE}/api/local-verifications`, {
+        method: "POST", headers: authHeaders({"Content-Type":"application/json"}),
+        body: JSON.stringify({path:verificationPath, authorized:verificationAuthorized}),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Não foi possível abrir a verificação local.");
+      didAutoSelectRef.current = true;
+      selectAudit(data.id); setSection("chat"); setVerificationLabel("");
+      await refreshList(); await loadSnapshot(data.id);
+    } catch(e) {setVerificationError(e instanceof Error ? e.message : "Falha ao abrir verificação.");}
+    finally {setVerificationBusy(false);}
   }
 
   async function runRadarScan() {
@@ -536,6 +565,8 @@ export default function ArtexWeb3Console() {
           headers: authHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({
             chains: radarChains,
+            liquidity_mode: radarMode,
+            min_reserve_usdc: radarMinLiq,
             min_liquidity_usd: radarMinLiq >= 100 ? radarMinLiq : 1000,
             max_age_hours: radarMaxAgeHours,
             only_high_risk: false,
@@ -570,6 +601,8 @@ export default function ArtexWeb3Console() {
           interval_minutes: 5,
           filter: {
             chains: radarChains,
+            liquidity_mode: radarMode,
+            min_reserve_usdc: radarMinLiq,
             min_liquidity_usd: radarMinLiq >= 100 ? radarMinLiq : 1000,
             max_age_hours: radarMaxAgeHours,
             only_high_risk: false,
@@ -712,7 +745,7 @@ export default function ArtexWeb3Console() {
               }
             }}
           >
-            <span className="nav-item-left"><Radar size={15} color="#22d3ee" /><span>Live EVM Radar ($1k+)</span></span>
+            <span className="nav-item-left"><Radar size={15} color="#22d3ee" /><span>Radar de liquidez</span></span>
             <span className="nav-badge" style={{ color: radarAutoPilot?.enabled ? "#34d399" : "#22d3ee" }}>
               {radarAutoPilot?.enabled ? "AUTO" : radarResult?.total_discovered || "NEW"}
             </span>
@@ -927,7 +960,7 @@ export default function ArtexWeb3Console() {
                           }}
                         >
                           <Radar size={14} color="#22d3ee" />
-                          <span>📡 Abrir Live EVM Radar: Caçar contratos recém-lançados com liquidez ≥ $1.000 USD</span>
+                          <span>📡 Abrir radar de liquidez — monitoramento de mercado</span>
                         </button>
                       </div>
                     </div>
@@ -1212,18 +1245,23 @@ export default function ArtexWeb3Console() {
 
                     <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "flex-end" }}>
                       <div>
-                        <div className="muted" style={{ fontSize: 11, marginBottom: 4 }}>Liquidez reportada mínima (USD)</div>
+                        <div className="muted" style={{ fontSize: 11, marginBottom: 4 }}>Critério de liquidez</div>
+                        <select aria-label="Critério de liquidez" value={radarMode} onChange={e => {setRadarMode(e.target.value);setRadarResult(null);}}>
+                          <option value="reserve_usdc">Reservas observadas — USDC / Uniswap V2</option>
+                          <option value="reported">Somente valor reportado — sem confirmação</option>
+                        </select>
+                        <div className="muted" style={{ fontSize: 11, marginTop: 8, marginBottom: 4 }}>{radarMode === "reserve_usdc" ? "Reserva mínima em USDC (unidades)" : "Liquidez reportada mínima (USD)"}</div>
                         <select
                           style={{ width: 155 }}
                           value={radarMinLiq}
-                          onChange={(e) => setRadarMinLiq(Number(e.target.value))}
+                          onChange={(e) => {setRadarMinLiq(Number(e.target.value));setRadarResult(null);}}
                         >
-                          <option value={1000}>≥ $1,000 USD</option>
-                          <option value={2500}>≥ $2,500 USD</option>
-                          <option value={5000}>≥ $5,000 USD</option>
-                          <option value={10000}>≥ $10,000 USD</option>
-                          <option value={25000}>≥ $25,000 USD</option>
-                          <option value={50000}>≥ $50,000 USD</option>
+                          <option value={1000}>≥ 1,000 {radarMode === "reserve_usdc" ? "USDC" : "USD reportados"}</option>
+                          <option value={2500}>≥ 2,500 {radarMode === "reserve_usdc" ? "USDC" : "USD reportados"}</option>
+                          <option value={5000}>≥ 5,000 {radarMode === "reserve_usdc" ? "USDC" : "USD reportados"}</option>
+                          <option value={10000}>≥ 10,000 {radarMode === "reserve_usdc" ? "USDC" : "USD reportados"}</option>
+                          <option value={25000}>≥ 25,000 {radarMode === "reserve_usdc" ? "USDC" : "USD reportados"}</option>
+                          <option value={50000}>≥ 50,000 {radarMode === "reserve_usdc" ? "USDC" : "USD reportados"}</option>
                         </select>
                       </div>
 
@@ -1232,7 +1270,7 @@ export default function ArtexWeb3Console() {
                         <select
                           style={{ width: 145 }}
                           value={radarMaxAgeHours}
-                          onChange={(e) => setRadarMaxAgeHours(Number(e.target.value))}
+                          onChange={(e) => {setRadarMaxAgeHours(Number(e.target.value));setRadarResult(null);}}
                         >
                           <option value={6}>Últimas 6 horas</option>
                           <option value={24}>Últimas 24 horas</option>
@@ -1278,11 +1316,31 @@ export default function ArtexWeb3Console() {
                 </div>
               </div>
 
+              <div className="muted" style={{marginBottom:12}}>
+                Modo de reservas: Uniswap V2 com USDC nativo em Ethereum, Base, Arbitrum, Optimism e Polygon.
+                Pools V3/V4, outras fábricas, outros pares e consultas inconclusivas ficam excluídos.
+                USDC é contado em unidades: não há preço fixo em dólar. Reserva não garante venda nem segurança.
+              </div>
+              {verificationLabel && <div ref={verificationPanelRef} className="panel" style={{marginBottom:16}}>
+                <div className="panel-head">Verificação de segurança local</div>
+                <div className="panel-body" style={{display:"grid",gap:10}}>
+                  <div>Referência de mercado: {verificationLabel}. Informe uma cópia local autorizada; o endereço do radar não será enviado como alvo de auditoria.</div>
+                  <label>Caminho do projeto ou arquivo Solidity no servidor
+                    <input aria-label="Caminho local autorizado" value={verificationPath} onChange={e=>setVerificationPath(e.target.value)} placeholder="/caminho/do/projeto ou /caminho/Contrato.sol" />
+                  </label>
+                  <label><input type="checkbox" checked={verificationAuthorized} onChange={e=>setVerificationAuthorized(e.target.checked)} /> Tenho autorização para analisar esta cópia local.</label>
+                  <div style={{display:"flex",gap:8}}>
+                    <button className="btn btn-primary" disabled={!verificationAuthorized || !verificationPath.startsWith("/") || verificationBusy} onClick={startLocalVerification}>{verificationBusy ? "Abrindo…" : "Iniciar verificação local"}</button>
+                    <button className="btn" disabled={verificationBusy} onClick={()=>setVerificationLabel("")}>Cancelar</button>
+                  </div>
+                  {verificationError && <div role="alert">{verificationError}</div>}
+                </div>
+              </div>}
               {/* CANDIDATE FEED */}
               <div className="panel" style={{ marginBottom: 0 }}>
                 <div className="panel-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <span>
-                    Contratos Descobertos ({radarResult?.candidates?.length || 0})
+                    Pools que passaram pelo filtro ({radarResult?.candidates?.length || 0})
                   </span>
                   {radarResult && (
                     <span className="mono muted" style={{ fontSize: 11 }}>
@@ -1291,13 +1349,18 @@ export default function ArtexWeb3Console() {
                   )}
                 </div>
                 <div className="panel-body" style={{ padding: 12 }}>
+                  {radarResult && <div className="muted" style={{marginBottom:12}}>
+                    Critério aplicado: {radarResult.filter?.liquidity_mode === "reserve_usdc" ? `reserva ≥ ${radarResult.filter.min_reserve_usdc} USDC` : "valor reportado pelo mercado"}.
+                    {` ${radarResult.reports_found ?? 0} relatos recebidos; ${radarResult.inspected ?? 0} examinados; ${radarResult.qualified ?? 0} passaram; ${radarResult.not_inspected ?? 0} não examinados por limite.`}
+                    {Object.entries(radarResult.excluded || {}).map(([reason,count]) => <div key={reason}>{({unsupported:"Formato, fábrica ou par sem suporte",indeterminate:"Consulta inconclusiva",inconsistent:"Reservas inconsistentes",empty:"Reservas zeradas",below_minimum:"Reserva abaixo do mínimo"} as Record<string,string>)[reason] || reason}: {count}</div>)}
+                  </div>}
                   {radarLoading && !radarResult ? (
                     <div className="muted" style={{ padding: 28, textAlign: "center" }}>
-                      Consultando GeckoTerminal + DexScreener e inspecionando bytecode on-chain via RPC nas redes selecionadas...
+                      Consultando fontes de mercado e conferindo reservas nas redes selecionadas...
                     </div>
                   ) : !radarResult || radarResult.candidates.length === 0 ? (
                     <div className="muted" style={{ padding: 28, textAlign: "center" }}>
-                      Nenhum contrato recém-lançado encontrado com esses filtros. Clique em <strong>Escanear Agora</strong> ou amplie a janela de lançamento.
+                      Nenhum pool passou pelo filtro nesta consulta. Isso não significa ausência de liquidez nas redes: confira os motivos de exclusão e os limites de suporte acima.
                     </div>
                   ) : (
                     <div style={{ display: "grid", gap: 10 }}>
@@ -1375,13 +1438,21 @@ export default function ArtexWeb3Console() {
 
                             </div>
 
-                            <div className="muted">
+                            <div>
+                              <button className="btn" onClick={() => {setVerificationLabel(`${c.name} (${c.chain})`);setVerificationPath("");setVerificationAuthorized(false);setVerificationError("");}}>Abrir verificação de segurança</button>
+                            </div>
+                            {c.reserve_evidence && <div className="muted">
+                              <strong>Reserva observada: {c.reserve_evidence.reserve_usdc} USDC</strong>
+                              {` • bloco ${c.reserve_evidence.block} • ${c.reserve_evidence.observed_at}`}<br />{c.reserve_evidence.reason}
+                            </div>}
+                            {!c.reserve_evidence && <div className="muted">
                               Saldos: {c.observation_status === "observed" ? "observados" : "indeterminados"}
                               {c.observed_block && ` • bloco ${c.observed_block}`}. {c.observation_reason}
                               {(c.quote_balances || []).map((q) => (
                                 <div key={q.token} className="mono">{q.token}: {q.status === "observed" ? `${q.raw_balance} unidades brutas (${q.decimals} decimais configurados)` : "indeterminado"}</div>
                               ))}
                             </div>
+                            }
                             {/* Legacy metadata, absent from market-only responses. */}
                             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                               {(c.risk_signals || []).map((sig, i) => (
