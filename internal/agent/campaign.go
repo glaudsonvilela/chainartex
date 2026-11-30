@@ -42,7 +42,7 @@ func (e *Engine) Campaign(auditID string) (CampaignView, error) {
 		if n.Kind != "finding" {
 			continue
 		}
-		if n.Status == "confirmed" && boolFromEvidence(n.Evidence, "judge_approved") {
+		if n.Status == "confirmed" && boolFromEvidence(n.Evidence, "judge_available") && boolFromEvidence(n.Evidence, "judge_approved") {
 			ok, _, _ := ValidatePoCExecutionBinding(snap, evidenceString(n.Evidence, "poc_run_id"), n.ParentID, evidenceString(n.Evidence, "file"), evidenceString(n.Evidence, "function"), n.Title)
 			if ok {
 				key := evidenceString(n.Evidence, "poc_run_id")
@@ -267,7 +267,7 @@ func (e *Engine) syncQuestReviews(auditID string) {
 				continue
 			}
 			candidates++
-			if n.Status == "confirmed" && boolFromEvidence(n.Evidence, "judge_approved") {
+			if n.Status == "confirmed" && boolFromEvidence(n.Evidence, "judge_available") && boolFromEvidence(n.Evidence, "judge_approved") {
 				ok, _, _ := ValidatePoCExecutionBinding(snap, evidenceString(n.Evidence, "poc_run_id"), n.ParentID, evidenceString(n.Evidence, "file"), evidenceString(n.Evidence, "function"), n.Title)
 				if ok {
 					status = "validated"

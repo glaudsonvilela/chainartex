@@ -224,7 +224,7 @@ func (e *Engine) RunPoCProverWorker(
 						obs = fmt.Sprintf("Foundry compilou e passou, MAS A POC FOI REJEITADA POR FALHA METODOLÓGICA (Falso Positivo): %s\nReescreva o teste sem Time-Travel/Lookahead entre pernas, sem liquidar em DEX congelada após vm.warp e sem vm.mockCall/vm.store, ou chame conclude_unverifiable!", methReject)
 						break
 					}
-					okBind, bindMsg := verifyProverSnapshot(func() (graph.AuditSnapshot, error) { return e.store.GetAuditSnapshot(sess.ID) }, tID, finding.ID, file, fn, finding.Title)
+					okBind, bindMsg := verifyProverSnapshot(func() (graph.AuditSnapshot, error) { return e.store.EvidenceSnapshot(ctx, sess.ID) }, tID, finding.ID, file, fn, finding.Title)
 					if !okBind {
 						step.outcome("rejected", "proof_binding_rejected", "Resolve evidence loading or binding before claiming proof.")
 						obs = "Prova não confirmada: " + bindMsg
@@ -333,10 +333,10 @@ func (e *Engine) RunFinalVerificationAndJudgePhase(
 	repoDir string,
 	client *llm.Client,
 	guard *ExecutionGuard,
-) (verifiedPoCs int, approvedFindings int, refutedByJudge int, reportSection string) {
-	snap, err := e.store.GetAuditSnapshot(sess.ID)
+) (verifiedPoCs int, approvedFindings int, refutedByJudge int, reportSection string, reviewErr error) {
+	snap, err := e.store.EvidenceSnapshot(ctx, sess.ID)
 	if err != nil {
-		return 0, 0, 0, ""
+		return 0, 0, 0, "", fmt.Errorf("carregar evidências da revisão final: %w", err)
 	}
 
 	var findings []graph.ExplorationNode
@@ -346,7 +346,7 @@ func (e *Engine) RunFinalVerificationAndJudgePhase(
 		}
 	}
 	if len(findings) == 0 {
-		return 0, 0, 0, ""
+		return 0, 0, 0, "", nil
 	}
 
 	// Prioritize Critical -> High -> Medium -> Low
@@ -355,7 +355,10 @@ func (e *Engine) RunFinalVerificationAndJudgePhase(
 		return sevRank[strings.ToLower(findings[i].Severity)] > sevRank[strings.ToLower(findings[j].Severity)]
 	})
 
-	files, _ := evm.LoadSolidityFiles(repoDir)
+	files, err := evm.LoadSolidityFiles(repoDir)
+	if err != nil {
+		return 0, 0, 0, "", fmt.Errorf("carregar fontes da revisão final: %w", err)
+	}
 	hierarchy := evm.BuildInheritanceGraph(files)
 
 	_, _ = e.postChat(sess.ID, "system", "remediation", "tool_card",
@@ -376,7 +379,7 @@ func (e *Engine) RunFinalVerificationAndJudgePhase(
 		if diag := fmt.Sprintf("%v", f.Evidence["poc_diagnostic"]); diag != "" && diag != "<nil>" {
 			pocSummary = diag
 		}
-		hasPoC := alreadyVerified
+		hasPoC := false
 
 		// Run PoC-Prover for up to top 3 Critical/High/Medium unverified findings that were NOT already attempted inline!
 		sevLow := strings.ToLower(f.Severity)
@@ -402,7 +405,7 @@ func (e *Engine) RunFinalVerificationAndJudgePhase(
 				}
 			}
 		} else if alreadyVerified {
-			if snapNow, sErr := e.store.GetAuditSnapshot(sess.ID); sErr == nil {
+			if snapNow, sErr := e.store.EvidenceSnapshot(ctx, sess.ID); sErr == nil {
 				runID := fmt.Sprintf("%v", f.Evidence["poc_run_id"])
 				if runID == "<nil>" {
 					runID = ""
@@ -410,6 +413,7 @@ func (e *Engine) RunFinalVerificationAndJudgePhase(
 				fileCheck := fmt.Sprintf("%v", f.Evidence["file"])
 				fnCheck := fmt.Sprintf("%v", f.Evidence["function"])
 				if okBind, bindMsg, bindMeta := ValidatePoCExecutionBinding(snapNow, runID, f.ParentID, fileCheck, fnCheck, f.Title); okBind {
+					hasPoC = true
 					for k, v := range bindMeta {
 						f.Evidence[k] = v
 					}
@@ -420,6 +424,8 @@ func (e *Engine) RunFinalVerificationAndJudgePhase(
 					f.Evidence["proof_status"] = "CODE-VERIFIED (vínculo PoC ausente)"
 					pocSummary = "Vínculo de PoC recusado pelo verificador: " + bindMsg
 				}
+			} else {
+				return verifiedPoCs, approvedFindings, refutedByJudge, sb.String(), fmt.Errorf("revalidar evidências persistidas: %w", sErr)
 			}
 		}
 
@@ -433,7 +439,7 @@ func (e *Engine) RunFinalVerificationAndJudgePhase(
 		}
 		// Attach latest captured PoC code/methodology errors from terminal or sandbox runs if not already attached
 		if fmt.Sprintf("%v", f.Evidence["poc_code"]) == "" || fmt.Sprintf("%v", f.Evidence["poc_code"]) == "<nil>" {
-			if snapNow, sErr := e.store.GetAuditSnapshot(sess.ID); sErr == nil {
+			if snapNow, sErr := e.store.EvidenceSnapshot(ctx, sess.ID); sErr == nil {
 				for i := len(snapNow.ExplorationNodes) - 1; i >= 0; i-- {
 					rn := snapNow.ExplorationNodes[i]
 					if rn.Kind == "invariant_run" && rn.ID == evidenceString(f.Evidence, "poc_run_id") && boolFromEvidence(rn.Evidence, "passed") {
@@ -481,7 +487,9 @@ func (e *Engine) RunFinalVerificationAndJudgePhase(
 			f.Status = "confirmed"
 			approvedFindings++
 		}
-		_ = e.store.UpsertExplorationNode(f)
+		if err := e.store.UpsertExplorationNode(f); err != nil {
+			return verifiedPoCs, approvedFindings, refutedByJudge, sb.String(), fmt.Errorf("persistir revisão final: %w", err)
+		}
 		cardTitle := fmt.Sprintf("Juiz [%s | %s | %s] %s", statusTag, strings.ToUpper(verdict.CalibratedSeverity), verdict.ProofStatus, truncateText(f.Title, 65))
 		cardBody := fmt.Sprintf("**Local:** `%s` (`%s`)\n**Viabilidade Econômica:** %s\n**Crítica do Juiz:** %s", file, fn, verdict.EconomicFeasibility, verdict.Critique)
 		if pocSummary != "" {
@@ -495,9 +503,12 @@ func (e *Engine) RunFinalVerificationAndJudgePhase(
 		}
 		_, _ = e.postChat(sess.ID, "tool", "remediation", "tool_card", cardTitle, cardBody, map[string]any{"review_state": reviewState, "finding_id": f.ID})
 		sb.WriteString(fmt.Sprintf("- **[%s | %s | %s]** %s (`%s`): %s\n", statusTag, strings.ToUpper(verdict.CalibratedSeverity), verdict.ProofStatus, f.Title, file, verdict.Critique))
+		if !verdict.JudgeAvailable {
+			return verifiedPoCs, approvedFindings, refutedByJudge, sb.String(), fmt.Errorf("revisão independente indisponível; conclusão não autorizada")
+		}
 	}
 
-	return verifiedPoCs, approvedFindings, refutedByJudge, sb.String()
+	return verifiedPoCs, approvedFindings, refutedByJudge, sb.String(), nil
 }
 
 // Missing evidence must never authorize a proof, even after a passing test.
