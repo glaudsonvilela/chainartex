@@ -172,7 +172,8 @@ export default function ArtexWeb3Console() {
 
   // Auto-Chat Composer State
   const [chatInput, setChatInput] = useState("");
-  const [chain, setChain] = useState("ethereum");
+  const [chain, setChain] = useState("auto");
+  const [networkHint, setNetworkHint] = useState("");
   const [huntMode, setHuntMode] = useState(true);
   const [attachments, setAttachments] = useState<MarkdownAttachment[]>([]);
   const [readingFiles, setReadingFiles] = useState(false);
@@ -211,6 +212,22 @@ export default function ArtexWeb3Console() {
   const [radarError, setRadarError] = useState<string>("");
   const [radarResult, setRadarResult] = useState<RadarScanResult | null>(null);
   const [radarAutoPilot, setRadarAutoPilot] = useState<RadarAutoPilotStatus | null>(null);
+
+  useEffect(() => {
+    if (selectedId || !chatInput.trim()) { setNetworkHint(""); return; }
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/chat/network`, {
+          method:"POST", headers:authHeaders({"Content-Type":"application/json"}), signal:controller.signal,
+          body:JSON.stringify({message:chatInput,chain,rpc_url:customRpc}),
+        });
+        const data = await res.json();
+        if (!controller.signal.aborted) setNetworkHint(res.ok ? (data.chain ? `Rede: ${data.chain}${chain === "auto" ? " (detectada)" : " (selecionada)"}` : "Rede não identificada; opcional para projeto local.") : data.error);
+      } catch { if (!controller.signal.aborted) setNetworkHint("Não foi possível conferir a rede agora."); }
+    }, 350);
+    return () => {clearTimeout(timer);controller.abort();};
+  }, [chatInput,chain,customRpc,selectedId,apiToken]);
 
   const didAutoSelectRef = useRef(false);
   const didChooseLLMProviderRef = useRef(false);
@@ -1050,10 +1067,13 @@ export default function ArtexWeb3Console() {
                   </div>}
                   <input type="file" accept=".md,text/markdown" multiple hidden ref={attachmentInputRef}
                     aria-label="Selecionar arquivos Markdown" onChange={(event) => addMarkdownFiles(event.target.files)} />
+                  {!selectedId && networkHint && <div className="muted" role="status" style={{marginBottom:6}}>{networkHint}</div>}
                   <div className="composer-shell">
                     {!selectedId && (
                       <>
-                        <select style={{ width: 120, flexShrink: 0, border: "none", background: "#1b1b22" }} value={chain} onChange={(e) => setChain(e.target.value)}>
+                        <select aria-label="Rede da análise" style={{ width: 140, flexShrink: 0, border: "none", background: "#1b1b22" }} value={chain} onChange={(e) => setChain(e.target.value)}>
+                          <option value="auto">Detectar rede</option>
+                          <option value="optimism">Optimism</option>
                           <option value="ethereum">Ethereum</option>
                           <option value="arbitrum">Arbitrum</option>
                           <option value="base">Base</option>

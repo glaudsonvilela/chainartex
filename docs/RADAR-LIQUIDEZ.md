@@ -62,3 +62,15 @@ falta de autorização; não propaga RPC/chain/hunt.
 Suíte Go completa, regressões com race e builds Go/Next.js/TypeScript aprovados.
 Nenhum resultado comparativo de precisão ou descoberta em contratos reais foi
 medido nesta etapa. Nenhuma auditoria externa ou transação real foi usada no teste.
+
+## Rede automática no chat
+
+Novas conversas começam com “Detectar rede”. O endpoint puro `/api/chat/network`
+mostra uma prévia sem criar missão nem consultar RPC/provedor. A criação usa o
+mesmo resolvedor. Nomes explícitos e hosts exatos de exploradores suportados
+identificam Ethereum, Arbitrum, Base, Optimism, Polygon e BSC. Várias redes,
+conflito com seleção manual, testnets não suportadas ou apenas endereço/hash sem
+rede não recebem fallback silencioso para Ethereum. Endereço EVM não identifica
+rede. Não há busca de alvos entre redes. Anexos não fornecem instruções de seleção;
+a mensagem do usuário é a fonte. Caminhos locais não exigem rede. Missões já
+criadas mantêm o contexto existente.

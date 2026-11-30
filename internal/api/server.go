@@ -51,6 +51,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/audits", s.handleCreateAudit)
 	s.mux.HandleFunc("POST /api/local-verifications", s.handleLocalVerification)
 	s.mux.HandleFunc("POST /api/chat/start", s.handleChatStart)
+	s.mux.HandleFunc("POST /api/chat/network", s.handleChatNetwork)
 	s.mux.HandleFunc("GET /api/audits/{id}", s.handleGetAudit)
 	s.mux.HandleFunc("GET /api/audits/{id}/delta", s.handleGetAuditDelta)
 	s.mux.HandleFunc("DELETE /api/audits/{id}", s.handleDeleteAudit)
@@ -472,4 +473,23 @@ func (s *Server) handleCampaign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, view)
+}
+
+// Pure preview: does not create a mission or contact any blockchain/provider.
+func (s *Server) handleChatNetwork(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Message string `json:"message"`
+		Chain   string `json:"chain"`
+		RPCURL  string `json:"rpc_url"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "Mensagem inválida")
+		return
+	}
+	chain, err := agent.ResolveChatNetwork(req.Message, req.Chain, req.RPCURL)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"chain": chain})
 }

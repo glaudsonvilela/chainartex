@@ -543,17 +543,11 @@ func (e *Engine) StartFromChat(req ChatStartRequest) (graph.AuditSession, error)
 		return graph.AuditSession{}, err
 	}
 
-	chain := strings.TrimSpace(req.Chain)
-	rpcURL := strings.TrimSpace(req.RPCURL)
-	if chain == "" {
-		lower := strings.ToLower(req.Message)
-		for k := range evm.ChainPresets {
-			if strings.Contains(lower, k) {
-				chain = k
-				break
-			}
-		}
+	chain, err := ResolveChatNetwork(req.Message, req.Chain, req.RPCURL)
+	if err != nil {
+		return graph.AuditSession{}, err
 	}
+	rpcURL := strings.TrimSpace(req.RPCURL)
 
 	target := chatTarget(req.Message, req.TargetPath)
 	if target == "" && !e.clientForSession(graph.AuditSession{LLMProvider: req.LLMProvider, LLMModel: req.LLMModel}).Enabled() && req.LLMAPIKey == "" {
