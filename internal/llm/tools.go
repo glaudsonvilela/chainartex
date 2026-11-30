@@ -1,6 +1,10 @@
 package llm
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+)
 
 // ToolSpec defines a provider-native function-calling tool schema.
 type ToolSpec struct {
@@ -28,9 +32,15 @@ func objSchema(props map[string]any, required ...string) map[string]any {
 	return s
 }
 
-func strProp(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
-func intProp(desc string) map[string]any { return map[string]any{"type": "integer", "description": desc} }
-func boolProp(desc string) map[string]any { return map[string]any{"type": "boolean", "description": desc} }
+func strProp(desc string) map[string]any {
+	return map[string]any{"type": "string", "description": desc}
+}
+func intProp(desc string) map[string]any {
+	return map[string]any{"type": "integer", "description": desc}
+}
+func boolProp(desc string) map[string]any {
+	return map[string]any{"type": "boolean", "description": desc}
+}
 
 // AutonomousToolSpecs exposes all ChainArtex tools as native function-calling definitions
 // so compatible providers return structured tool_calls instead of fragile prose JSON.
@@ -45,7 +55,7 @@ func AutonomousToolSpecs() []ToolSpec {
 		{Name: "analyze_callbacks_and_calls", Description: "Mapeia callbacks, delegatecall e views de read-only reentrancy.", Parameters: objSchema(map[string]any{"subdir": strProp("Subdiretório")})},
 		{Name: "get_coverage_map", Description: "Retorna cobertura multidimensional (estática, execução, estado, propriedades).", Parameters: objSchema(map[string]any{"subdir": strProp("Subdiretório")})},
 		{Name: "resolve_external_dependency", Description: "Resolve interfaces externas e lista repositórios irmãos na organização GitHub.", Parameters: objSchema(map[string]any{"symbol": strProp("Interface ou contrato externo"), "subdir": strProp("Subdiretório")}, "symbol")},
-		{Name: "spawn_worker_squad", Description: "Lança de 1 a 5 workers paralelos ancorados para hipóteses específicas.", Parameters: objSchema(map[string]any{"subdir": strProp("Subdiretório"), "intents": map[string]any{"type": "array", "description": "Lista de intents {title, file, focus, category}"}}, "intents")},
+		{Name: "spawn_worker_squad", Description: "Lança de 1 a 5 workers paralelos ancorados para hipóteses específicas.", Parameters: objSchema(map[string]any{"subdir": strProp("Subdiretório"), "intents": map[string]any{"type": "array", "description": "Lista de intents {title, file, focus, category}", "items": objSchema(map[string]any{"title": strProp("Título"), "file": strProp("Arquivo relativo"), "focus": strProp("Objetivo"), "category": strProp("Categoria")}, "title", "file", "focus")}}, "intents")},
 		{Name: "inspect_onchain_contract", Description: "Inspeciona bytecode, proxy EIP-1967/ZeppelinOS e código verificado (Sourcify/Blockscout/Routescan/Etherscan).", Parameters: objSchema(map[string]any{"address": strProp("Endereço 0x..."), "chain_or_rpc": strProp("ethereum|arbitrum|base|optimism|polygon|bsc|https://...")}, "address")},
 		{Name: "call_view_function", Description: "Executa cast call read-only on-chain.", Parameters: objSchema(map[string]any{"address": strProp("Endereço 0x..."), "signature": strProp("Assinatura ex: totalAssets()(uint256)"), "args": map[string]any{"type": "array", "items": map[string]any{"type": "string"}}, "chain_or_rpc": strProp("Rede ou URL RPC")}, "address", "signature")},
 		{Name: "query_onchain_storage", Description: "Lê storage slot on-chain via eth_getStorageAt.", Parameters: objSchema(map[string]any{"address": strProp("Endereço"), "slot": strProp("Slot hex"), "chain_or_rpc": strProp("Rede ou RPC")}, "address", "slot")},
@@ -122,4 +132,71 @@ func ParseRawToolArguments(raw string) map[string]any {
 		return m
 	}
 	return map[string]any{}
+}
+
+// Validate provider-native arguments before dispatch. Text-only worker aliases
+// retain their existing parser; unknown role-specific tools remain dispatcher-owned.
+func ValidateToolArguments(name string, args map[string]any) error {
+	for _, spec := range AutonomousToolSpecs() {
+		if spec.Name == name {
+			return validateToolValue(name, args, spec.Parameters)
+		}
+	}
+	return nil
+}
+
+func validateToolValue(path string, value any, schema map[string]any) error {
+	fail := func() error { return fmt.Errorf("%s: tipo inválido, esperado %s", path, schema["type"]) }
+	switch schema["type"] {
+	case "object":
+		object, ok := value.(map[string]any)
+		if !ok {
+			return fail()
+		}
+		required, _ := schema["required"].([]string)
+		for _, key := range required {
+			if object[key] == nil {
+				return fmt.Errorf("%s.%s: argumento obrigatório ausente", path, key)
+			}
+		}
+		props, _ := schema["properties"].(map[string]any)
+		for key, val := range object {
+			if child, ok := props[key].(map[string]any); ok {
+				if err := validateToolValue(path+"."+key, val, child); err != nil {
+					return err
+				}
+			}
+		}
+	case "array":
+		array, ok := value.([]any)
+		if !ok {
+			return fail()
+		}
+		if child, ok := schema["items"].(map[string]any); ok {
+			for i, val := range array {
+				if err := validateToolValue(fmt.Sprintf("%s[%d]", path, i), val, child); err != nil {
+					return err
+				}
+			}
+		}
+	case "string":
+		if _, ok := value.(string); !ok {
+			return fail()
+		}
+	case "boolean":
+		if _, ok := value.(bool); !ok {
+			return fail()
+		}
+	case "integer":
+		switch n := value.(type) {
+		case int, int64:
+		case float64:
+			if math.IsNaN(n) || math.IsInf(n, 0) || math.Trunc(n) != n {
+				return fail()
+			}
+		default:
+			return fail()
+		}
+	}
+	return nil
 }

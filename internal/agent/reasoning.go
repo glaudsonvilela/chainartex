@@ -699,6 +699,14 @@ func parsePlannerStepsFromResponse(resp llm.Response) ([]plannerStep, error) {
 				continue
 			}
 			args := tc.Arguments
+			if strings.TrimSpace(tc.RawArgs) != "" {
+				if err := json.Unmarshal([]byte(tc.RawArgs), &args); err != nil || args == nil {
+					return nil, fmt.Errorf("ferramenta %s: argumentos devem ser um objeto JSON válido; não executar com argumentos vazios", name)
+				}
+			}
+			if err := llm.ValidateToolArguments(name, args); err != nil {
+				return nil, err
+			}
 			if args == nil {
 				args = map[string]any{}
 			}

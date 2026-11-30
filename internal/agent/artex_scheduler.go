@@ -405,7 +405,7 @@ func (e *Engine) runAnchoredWorker(
 	}
 	prompt.WriteString("\nExecute sua investigação cirúrgica (até 12 passos): use read_function / get_contract_hierarchy sem reler arquivos já resumidos acima, valide no Foundry usando os construtores do Harness acima e faça write-back completo no Exploration Graph.")
 
-	client = client.WithConversation()
+	client = client.WithoutTools().WithConversation()
 	history := []llm.Message{
 		{Role: "system", Content: artexWorkerSystemPrompt},
 		{Role: "user", Content: prompt.String()},
@@ -447,7 +447,7 @@ func (e *Engine) runAnchoredWorker(
 		if parseErr != nil {
 			history = append(history,
 				llm.Message{Role: "assistant", Content: resp.Content},
-				llm.Message{Role: "user", Content: "ERRO: responda estritamente com JSON válido contendo thought, action e args."},
+				llm.Message{Role: "user", Content: plannerToolRepairFeedback(parseErr)},
 			)
 			continue
 		}

@@ -369,3 +369,19 @@ ser marcado como sucesso pelo integrador. Agora preserva `error` e retorna falha
 sem achados. Regressão usa executável simulado, sem auditar código externo.
 O usuário confirmou que pausaria a missão e o estado agregado foi conferido como
 `paused`; autorizada a aplicação sem retomar automaticamente a missão.
+
+Implantado `9b34702` com backup em
+`/opt/chainartex/backups/compiler-recovery-9b34702-20261130T025246Z` e manifesto
+`/opt/chainartex/deployed-compiler-recovery.json`. SHA256:
+`8529f8969013c67302fbd3a83b991ab4700fe68cb1e1f93a6c81f9414a22e09c`.
+Health ok e uma missão preservada como paused. Smoke sintético na própria VM,
+como usuário sherlock: recuperação 0.8.23 e 32/32 execuções, 4,04 s. Não retomada.
+
+Revisão ampliada solicitada: argumentos nativos malformados eram silenciosamente
+convertidos em mapa vazio; parser agora rejeita com orientação concreta. Validação
+de tipos/campos obrigatórios antes do despacho; schema de array de intents ganhou
+items. Workers de protocolo textual deixam de receber catálogo nativo do planner,
+que não corresponde às suas ações. Testes estruturais de 39 schemas, chamadas
+inválidas/corrigidas, lote rejeitado antes de executar, cooperação com provedor
+simulado, suíte Go completa e race passaram. Esta revisão ainda não foi implantada:
+usuário pediu comparação minuciosa do núcleo com ARTEX antes de ampliar alterações.
