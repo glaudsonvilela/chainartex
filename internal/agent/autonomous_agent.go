@@ -494,12 +494,14 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 			solCode := strArg(step.Args, "solidity_code")
 			fuzzRuns := intArg(step.Args, "fuzz_runs", 512)
 			if err := ValidateFoundryCode(solCode); err != nil {
+				step.outcome("rejected", "invalid_request", "Correct the rejected input before retrying.")
 				obs = err.Error()
 			} else {
 				res := evm.RunAdversarialSandbox(ctx, evm.SandboxExecOptions{
 					RepoDir: testDir, FoundryBinDir: e.cfg.FoundryBinDir, TestName: testName,
 					SolidityCode: solCode, Mode: "fuzz_stateful", FuzzRuns: fuzzRuns,
 				})
+				step.sandboxOutcome(res.Compiled, res.Passed)
 				parent := goalID
 				if hID != "" {
 					parent = hID
@@ -531,12 +533,14 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 			forkURL, _ := evm.ResolveChainRPC(strArg(step.Args, "chain_or_rpc"), e.cfg.DefaultRPCURL)
 			forkBlock := int64(intArg(step.Args, "fork_block", 0))
 			if err := ValidateFoundryCode(solCode); err != nil {
+				step.outcome("rejected", "invalid_request", "Correct the rejected input before retrying.")
 				obs = err.Error()
 			} else {
 				res := evm.RunAdversarialSandbox(ctx, evm.SandboxExecOptions{
 					RepoDir: testDir, FoundryBinDir: e.cfg.FoundryBinDir, TestName: testName,
 					SolidityCode: solCode, Mode: "anvil_fork", ForkURL: forkURL, ForkBlock: forkBlock,
 				})
+				step.sandboxOutcome(res.Compiled, res.Passed)
 				parent := goalID
 				if hID != "" {
 					parent = hID
@@ -675,11 +679,12 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 		case "read_code":
 			fileArg := strArgAny(step.Args, "file", "path", "file_path", "filePath", "filepath")
 			if _, err := ValidateReadPath(workDir, fileArg); err != nil {
+				step.outcome("rejected", "invalid_request", "Correct the rejected input before retrying.")
 				obs = err.Error()
 			} else {
 				startLine := intArgAny(step.Args, 1, "start_line", "startLine", "from")
 				endLine := intArgAny(step.Args, startLine+350, "end_line", "endLine", "to")
-				obs = e.toolReadCode(workDir, fileArg, startLine, endLine)
+				obs = e.toolReadCodeOutcome(step, workDir, fileArg, startLine, endLine)
 				if !strings.HasPrefix(obs, "Erro") {
 					readCount := guard.RecordFileRead(fileArg)
 					guard.RecordCodeDigest(fileArg, BuildCompactCodeDigest(fileArg, obs))
@@ -716,6 +721,7 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 				}
 			}
 			sFindings, sRep := evm.RunSlither(ctx, target, e.cfg.SlitherBin, e.cfg.FoundryBinDir)
+			step.slitherOutcome(sRep)
 			var sb strings.Builder
 			sb.WriteString(sRep.Summary + "\n")
 			for _, f := range sFindings {
@@ -756,9 +762,11 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 			testName := sanitizeTestName(strArg(step.Args, "test_name"))
 			solCode := strArg(step.Args, "solidity_code")
 			if err := ValidateFoundryCode(solCode); err != nil {
+				step.outcome("rejected", "invalid_request", "Correct the rejected input before retrying.")
 				obs = err.Error()
 			} else {
 				passed, compiled, durMs, traceOut := e.toolRunCustomFoundryTest(ctx, testDir, testName, solCode)
+				step.sandboxOutcome(compiled, passed)
 				parent := goalID
 				if hID != "" {
 					parent = hID
@@ -801,6 +809,7 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 			line := intArgAny(step.Args, 0, "line", "line_number")
 			fn := strArgAny(step.Args, "function", "fn", "function_name", "method")
 			if err := ValidateFindingFields(title, file, desc, impact, rem); err != nil {
+				step.outcome("rejected", "invalid_request", "Correct the rejected input before retrying.")
 				obs = err.Error()
 				break
 			}

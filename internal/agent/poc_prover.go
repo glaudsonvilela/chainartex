@@ -116,11 +116,12 @@ func (e *Engine) RunPoCProverWorker(
 				fArg = file
 			}
 			if _, err := ValidateReadPath(repoDir, fArg); err != nil {
+				step.outcome("rejected", "invalid_request", "Correct the rejected input before retrying.")
 				obs = err.Error()
 			} else {
 				sLine := intArgAny(step.Args, 1, "start_line", "startLine", "from")
 				eLine := intArgAny(step.Args, sLine+220, "end_line", "endLine", "to")
-				obs = e.toolReadCode(repoDir, fArg, sLine, eLine)
+				obs = e.toolReadCodeOutcome(step, repoDir, fArg, sLine, eLine)
 				guard.RecordFileRead(fArg)
 			}
 
@@ -164,8 +165,10 @@ func (e *Engine) RunPoCProverWorker(
 				forkURL, _ = evm.ResolveChainRPC(forkSpec, e.cfg.DefaultRPCURL)
 			}
 			if err := ValidateFoundryCode(solCode); err != nil {
+				step.outcome("rejected", "invalid_request", "Correct the rejected input before retrying.")
 				obs = err.Error()
 			} else if strings.TrimSpace(solCode) == "" {
+				step.outcome("rejected", "empty_source", "Provide Solidity source before retrying.")
 				obs = "Erro: solidity_code vazio."
 			} else {
 				res := evm.RunAdversarialSandbox(ctx, evm.SandboxExecOptions{
@@ -177,6 +180,7 @@ func (e *Engine) RunPoCProverWorker(
 					FuzzRuns:      fuzzRuns,
 					ForkURL:       forkURL,
 				})
+				step.sandboxOutcome(res.Compiled, res.Passed)
 				result.Compiled = res.Compiled
 				result.Passed = res.Passed
 				result.Mode = mode
@@ -216,17 +220,17 @@ func (e *Engine) RunPoCProverWorker(
 
 				if res.Compiled && res.Passed {
 					if okMeth, _, methReject := ValidatePoCMethodology(solCode, finding.Description, fmt.Sprintf("%v", finding.Evidence["impact"])); !okMeth {
+						step.outcome("rejected", "methodology_rejected", "Correct methodology before claiming proof.")
 						obs = fmt.Sprintf("Foundry compilou e passou, MAS A POC FOI REJEITADA POR FALHA METODOLÓGICA (Falso Positivo): %s\nReescreva o teste sem Time-Travel/Lookahead entre pernas, sem liquidar em DEX congelada após vm.warp e sem vm.mockCall/vm.store, ou chame conclude_unverifiable!", methReject)
 						break
 					}
-					result.RunID = tID
-					if snap, sErr := e.store.GetAuditSnapshot(sess.ID); sErr == nil {
-						okBind, bindMsg, _ := ValidatePoCExecutionBinding(snap, tID, finding.ID, file, fn, finding.Title)
-						if !okBind {
-							obs = fmt.Sprintf("Foundry compilou e passou, MAS O VÍNCULO DE POC FALHOU: %s\nSeu teste DEVE instanciar/chamar o contrato/função alvo (%s / %s) e conter assert*/expectRevert demonstrando a propriedade violada!", bindMsg, file, fn)
-							break
-						}
+					okBind, bindMsg := verifyProverSnapshot(func() (graph.AuditSnapshot, error) { return e.store.GetAuditSnapshot(sess.ID) }, tID, finding.ID, file, fn, finding.Title)
+					if !okBind {
+						step.outcome("rejected", "proof_binding_rejected", "Resolve evidence loading or binding before claiming proof.")
+						obs = "Prova não confirmada: " + bindMsg
+						break
 					}
+					result.RunID = tID
 					result.Verified = true
 					result.Summary = fmt.Sprintf("VERIFIED-POC (run_id=%s): teste `%s` (%s) compilou, passou em %dms e comprovou vínculo com `%s`.", tID, testName, mode, res.DurationMs, res.SrcDir)
 					return obs, true
@@ -494,4 +498,14 @@ func (e *Engine) RunFinalVerificationAndJudgePhase(
 	}
 
 	return verifiedPoCs, approvedFindings, refutedByJudge, sb.String()
+}
+
+// Missing evidence must never authorize a proof, even after a passing test.
+func verifyProverSnapshot(load func() (graph.AuditSnapshot, error), runID, findingID, file, fn, title string) (bool, string) {
+	snap, err := load()
+	if err != nil {
+		return false, "Não foi possível carregar as evidências; confirmação bloqueada: " + err.Error()
+	}
+	ok, reason, _ := ValidatePoCExecutionBinding(snap, runID, findingID, file, fn, title)
+	return ok, reason
 }

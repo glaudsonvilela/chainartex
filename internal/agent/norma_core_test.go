@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -19,6 +20,7 @@ func TestNormaPlannerNativeBatchAndValidatedFinish(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "Fixture.sol"), []byte("pragma solidity ^0.8.23; contract Fixture {}"), 0600)
 	calls := 0
 	paired := false
+	typedRead := false
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		var req struct {
@@ -50,6 +52,9 @@ func TestNormaPlannerNativeBatchAndValidatedFinish(t *testing.T) {
 		for _, m := range req.Messages {
 			if m.Role == "tool" {
 				ids[m.ID] = true
+				if m.ID == "valid" {
+					typedRead = strings.Contains(m.Content, `"execution_status":"succeeded"`) && strings.Contains(m.Content, `"code":"source_read"`)
+				}
 			}
 		}
 		paired = ids["invalid"] && ids["valid"]
@@ -67,6 +72,9 @@ func TestNormaPlannerNativeBatchAndValidatedFinish(t *testing.T) {
 	snap, err := engine.RunAuditSync(context.Background(), StartAuditRequest{TargetPath: root, Objective: "Descreva a fonte local, sem alegar prova de segurança", HuntMode: &noHunt})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !typedRead {
+		t.Fatal("typed source result did not reach the provider")
 	}
 	if calls != 2 || !paired || snap.Session.Status != graph.AuditCompleted {
 		t.Fatalf("calls=%d paired=%v status=%s summary=%s", calls, paired, snap.Session.Status, snap.Session.Summary)

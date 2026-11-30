@@ -18,6 +18,7 @@ import (
 )
 
 type plannerStep struct {
+	Outcome *toolOutcome   `json:"-"`
 	CallID  string         `json:"call_id,omitempty"`
 	Thought string         `json:"thought"`
 	Action  string         `json:"action"`
@@ -428,14 +429,36 @@ func (e *Engine) toolListFiles(files []evm.SourceFile, contracts []evm.ContractI
 }
 
 func (e *Engine) toolReadCode(repoDir, relFile string, startLine, endLine int) string {
-	clean := filepath.Clean(relFile)
-	if strings.HasPrefix(clean, "..") || filepath.IsAbs(clean) {
-		return "Erro: caminho inválido fora do repositório alvo."
-	}
-	full := filepath.Join(repoDir, clean)
-	data, err := os.ReadFile(full)
+	text, err := readCodeResult(repoDir, relFile, startLine, endLine)
 	if err != nil {
 		return "Erro ao ler arquivo: " + err.Error()
+	}
+	return text
+}
+
+func (e *Engine) toolReadCodeOutcome(step plannerStep, repoDir, file string, start, end int) string {
+	text, err := readCodeResult(repoDir, file, start, end)
+	if err != nil {
+		step.outcome("failed", "source_read_failed", "Correct the path or line range; source was not read.")
+		return "Erro ao ler arquivo: " + err.Error()
+	}
+	step.outcome("succeeded", "source_read", "Use source as context; reading code is not proof of safety.")
+	return text
+}
+
+func readCodeResult(repoDir, relFile string, startLine, endLine int) (string, error) {
+	clean := filepath.Clean(relFile)
+	if strings.HasPrefix(clean, "..") || filepath.IsAbs(clean) {
+		return "", fmt.Errorf("caminho inválido fora do repositório alvo")
+	}
+	root, err := os.OpenRoot(repoDir)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	data, err := root.ReadFile(clean)
+	if err != nil {
+		return "", err
 	}
 	lines := strings.Split(string(data), "\n")
 	if startLine < 1 {
@@ -444,18 +467,21 @@ func (e *Engine) toolReadCode(repoDir, relFile string, startLine, endLine int) s
 	if endLine <= 0 || endLine > len(lines) {
 		endLine = len(lines)
 	}
+	if endLine < startLine {
+		return "", fmt.Errorf("intervalo de linhas inválido")
+	}
 	if endLine-startLine > 350 {
 		endLine = startLine + 350
 	}
 	if startLine > len(lines) {
-		return fmt.Sprintf("Arquivo possui apenas %d linhas.", len(lines))
+		return "", fmt.Errorf("arquivo possui apenas %d linhas", len(lines))
 	}
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("// %s (linhas %d-%d de %d)\n", relFile, startLine, endLine, len(lines)))
 	for i := startLine; i <= endLine; i++ {
 		sb.WriteString(fmt.Sprintf("%4d | %s\n", i, lines[i-1]))
 	}
-	return sb.String()
+	return sb.String(), nil
 }
 
 // toolReadFunction jumps directly to a named Solidity function and returns its full body with line numbers.

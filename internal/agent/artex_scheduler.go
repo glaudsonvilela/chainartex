@@ -414,11 +414,12 @@ func (e *Engine) runAnchoredWorker(
 				fileArg = anchor.FilePath
 			}
 			if _, err := ValidateReadPath(repoDir, fileArg); err != nil {
+				step.outcome("rejected", "invalid_request", "Correct the rejected input before retrying.")
 				obs = err.Error()
 			} else {
 				startLine := intArgAny(step.Args, 1, "start_line", "startLine", "from")
 				endLine := intArgAny(step.Args, startLine+300, "end_line", "endLine", "to")
-				obs = e.toolReadCode(repoDir, fileArg, startLine, endLine)
+				obs = e.toolReadCodeOutcome(step, repoDir, fileArg, startLine, endLine)
 				if !strings.HasPrefix(obs, "Erro") {
 					readCount := guard.RecordFileRead(fileArg)
 					guard.RecordCodeDigest(fileArg, BuildCompactCodeDigest(fileArg, obs))
@@ -457,6 +458,7 @@ func (e *Engine) runAnchoredWorker(
 
 		case "run_slither":
 			sFindings, sRep := evm.RunSlither(ctx, repoDir, e.cfg.SlitherBin, e.cfg.FoundryBinDir)
+			step.slitherOutcome(sRep)
 			var sb strings.Builder
 			sb.WriteString(sRep.Summary + "\n")
 			for _, f := range sFindings {
@@ -469,12 +471,15 @@ func (e *Engine) runAnchoredWorker(
 			testName := sanitizeTestName(strArgAny(step.Args, "test_name", "name", "testName"))
 			solCode := strArgAny(step.Args, "solidity_code", "code", "solidity", "test_code")
 			if err := ValidateFoundryCode(solCode); err != nil {
+				step.outcome("rejected", "invalid_request", "Correct the rejected input before retrying.")
 				obs = err.Error()
 			} else if strings.TrimSpace(solCode) == "" {
+				step.outcome("rejected", "empty_source", "Provide Solidity source before retrying.")
 				obs = "Erro: solidity_code vazio."
 			} else {
 				st.foundryRuns++
 				passed, compiled, durationMs, traceOut := e.toolRunCustomFoundryTest(ctx, workerRepoDir, testName, solCode)
+				step.sandboxOutcome(compiled, passed)
 				if compiled && passed {
 					st.foundryVerified++
 				}
@@ -566,6 +571,7 @@ func (e *Engine) runAnchoredWorker(
 			solCode := strArgAny(step.Args, "solidity_code", "code", "solidity")
 			fuzzRuns := intArgAny(step.Args, 512, "fuzz_runs", "runs")
 			if err := ValidateFoundryCode(solCode); err != nil {
+				step.outcome("rejected", "invalid_request", "Correct the rejected input before retrying.")
 				obs = err.Error()
 			} else {
 				st.foundryRuns++
@@ -573,6 +579,7 @@ func (e *Engine) runAnchoredWorker(
 					RepoDir: workerRepoDir, FoundryBinDir: e.cfg.FoundryBinDir, TestName: testName,
 					SolidityCode: solCode, Mode: "fuzz_stateful", FuzzRuns: fuzzRuns,
 				})
+				step.sandboxOutcome(res.Compiled, res.Passed)
 				if res.Compiled && res.Passed {
 					st.foundryVerified++
 				}
@@ -586,6 +593,7 @@ func (e *Engine) runAnchoredWorker(
 			forkURL, _ := evm.ResolveChainRPC(strArgAny(step.Args, "chain_or_rpc", "chain", "rpc_url"), e.cfg.DefaultRPCURL)
 			forkBlock := int64(intArgAny(step.Args, 0, "fork_block", "block"))
 			if err := ValidateFoundryCode(solCode); err != nil {
+				step.outcome("rejected", "invalid_request", "Correct the rejected input before retrying.")
 				obs = err.Error()
 			} else {
 				st.foundryRuns++
@@ -593,6 +601,7 @@ func (e *Engine) runAnchoredWorker(
 					RepoDir: workerRepoDir, FoundryBinDir: e.cfg.FoundryBinDir, TestName: testName,
 					SolidityCode: solCode, Mode: "anvil_fork", ForkURL: forkURL, ForkBlock: forkBlock,
 				})
+				step.sandboxOutcome(res.Compiled, res.Passed)
 				if res.Compiled && res.Passed {
 					st.foundryVerified++
 				}
@@ -621,6 +630,7 @@ func (e *Engine) runAnchoredWorker(
 			fn := strArgAny(step.Args, "function", "fn", "function_name", "method")
 
 			if err := ValidateFindingFields(title, file, desc, impact, rem); err != nil {
+				step.outcome("rejected", "invalid_request", "Correct the rejected input before retrying.")
 				obs = err.Error()
 				break
 			}

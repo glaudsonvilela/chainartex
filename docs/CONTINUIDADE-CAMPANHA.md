@@ -453,3 +453,24 @@ do pipeline completo de workers/juiz. Manifesto e reprodução em benchmarks/nor
 PR inicial de integração: #4 (base fix/compiler-recovery).
 PR de migração local: #5 (base fix/tool-runtime-integrity).
 Suíte Go final, testes race relevantes, build e go vet aprovados. VM não alterada.
+
+## Resultados de ferramentas e confirmação conservadora — 30/11/2026
+
+Branch `fix/norma-tool-outcomes`, baseada em `946334c`, checkout inicialmente
+limpo. Resultado por chamada preenchido exclusivamente pelo host (excluído do
+JSON do modelo): leitura de código, Slither e Foundry/fuzzer nos três adaptadores
+Norma. Falhas/rejeições propagam IsError; texto não classifica sucesso. Compilação
+sem teste aprovado permanece inconclusiva: os booleanos disponíveis não distinguem
+toda falha de infraestrutura de falha de propriedade. Aprovação não confere prova.
+Handlers ainda sem resultado estruturado continuam indeterminados.
+
+Leitura usa os.Root para impedir saída por symlink e retorna erro tipado. Prover
+não confirma prova quando snapshot falha ou vínculo está ausente; antes, erro de
+snapshot podia deixar a confirmação prosseguir. Não reescreve histórico existente.
+
+Validação: suíte Go completa, regressões race de Norma/resultados/campanha/retomada,
+build e vet passaram. Teste live opt-in usa MiniMax configurado, banco temporário,
+fixture sintética, leitura e finish; não mede descoberta ou workers/prover completos.
+Usuário autorizou credencial NVIDIA existente e implantação nesta etapa. Credencial
+permanece na VM e não é exibida. Antes da implantação: somente contagem agregada,
+uma missão paused. Resultado live e manifesto serão registrados após a validação.
