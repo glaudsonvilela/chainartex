@@ -539,3 +539,21 @@ API saudável, uma missão paused antes/depois, nenhum merge em main.
 PR #7 empilhado sobre #6. Critérios de paridade e lacunas detalhados em
 `docs/ARTEX-PARIDADE.md`: scheduler por eventos, compactação de grafo, modo contínuo
  e pipeline integral medido não estão concluídos. Não afirmar adaptação completa.
+
+## Projeção limitada do grafo local — 30/11/2026
+
+Branch `feat/local-graph-context`, baseada em `148bd70`, checkout inicialmente
+limpo. Continuação defensiva: reduzir contexto sem modificar registros, status,
+cobertura ou critérios de prova. Novo leitor transacional de grafos recupera
+explorações, relações, contratos e seus metadados; não consulta mensagens/eventos.
+Evidência JSON inválida produz erro em vez de ser silenciosamente descartada.
+
+A projeção tem teto de 12.000 bytes, prioriza pendências e dependências de prova,
+conta omissões (inclusive prioritárias) e mantém IDs/âncoras/vínculos. Só considera
+frias observações explicitamente encerradas há mais de uma hora, sem dependência
+prioritária. Não apaga nem reclassifica o grafo. Ciclos são percorridos sem loop.
+É projeção determinística de contexto, não cópia do algoritmo cold-graph do ARTEX.
+
+Testes: preservação byte a byte da fonte, dependências, ciclos, omissão explícita,
+revisão estável por ordenação, leitura consistente durante escrita concorrente,
+rejeição de evidência inválida e independência das tabelas de chat.
