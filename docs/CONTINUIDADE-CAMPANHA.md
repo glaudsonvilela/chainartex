@@ -264,11 +264,14 @@ retomada de auditorias externas.
 Implantado backend/source c5ce030 e frontend d0bdeef (rótulos passam a mostrar o
 modelo configurado, removendo anúncios fixos de Kimi). Testes Go completos e
 builds Go/Next.js/TypeScript passaram. API saudável, web HTTP 200, SQLite íntegro,
-mesma missão preservada em paused e zero missões ativas após reinícios.
+missão preservada em paused ao concluir a implantação, e zero missões ativas.
+Antes da troca de modelo, a consulta inicial já retornava zero missões; não houve
+remoção pelo script de configuração. Confirmação da exclusão solicitada ao usuário;
+backup anterior contém a missão. Não restaurar sobre uma exclusão intencional.
 
 O catálogo autenticado NVIDIA retornou `minimaxai/minimax-m3.1-flash`; esse é o
 MiniMax M3.1 disponível no provedor. Configurados modelo principal, modelo dos
-trabalhadores/planejador rápido e modelo persistido da missão pausada. Credenciais
+trabalhadores/planejador rápido. Não havia missão persistida nessa etapa. Credenciais
 existentes preservadas. Fallback de modelos permanece desativado. Budgets exclusivos
 do Nemotron zerados; o cliente não envia esse parâmetro ao MiniMax.
 
