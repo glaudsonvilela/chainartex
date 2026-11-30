@@ -14,6 +14,7 @@ import (
 	"chainartex/internal/normaruntime"
 	"github.com/Autumn-27/norma/permission"
 	"github.com/Autumn-27/norma/tool"
+	"github.com/google/uuid"
 )
 
 func useNormaLocalWorker(sess graph.AuditSession, repoDir string) bool {
@@ -67,6 +68,7 @@ func workerNormaSpecs() []llm.ToolSpec {
 
 func (e *Engine) runNormaAnchoredWorker(ctx context.Context, sess *graph.AuditSession, repoDir string, client *llm.Client, guard *ExecutionGuard, workerName string, intent WorkerIntent, prompt string, execute func(context.Context, plannerStep) (string, bool)) {
 	settled := false
+	attempt := "worker:" + uuid.NewString()
 	provider := &llm.NormaProvider{Client: client, LegacyActions: true, Finished: func() bool { return settled },
 		Before: func(ctx context.Context) error {
 			if err := ctx.Err(); err != nil {
@@ -101,7 +103,7 @@ func (e *Engine) runNormaAnchoredWorker(ctx context.Context, sess *graph.AuditSe
 			Permissions: func(context.Context, json.RawMessage, permission.Context) permission.Decision {
 				return permission.Allowed()
 			},
-			Run: func(ctx context.Context, raw json.RawMessage, _ *tool.ToolContext) (tool.Result, error) {
+			Run: func(ctx context.Context, raw json.RawMessage, tc *tool.ToolContext) (tool.Result, error) {
 				if settled || guard.StopRequested() {
 					return tool.Errorf("intent already settled or paused; call not executed"), nil
 				}
@@ -112,11 +114,9 @@ func (e *Engine) runNormaAnchoredWorker(ctx context.Context, sess *graph.AuditSe
 				if err := json.Unmarshal(raw, &args); err != nil {
 					return tool.Result{}, err
 				}
-				outcome := toolOutcome{}
-				obs, done := execute(ctx, plannerStep{Action: spec.Name, Args: args, Outcome: &outcome})
-				settled = done
-				// Domain handlers still own evidence. Never promote a string to successful proof.
-				return outcome.result(obs, "intent_settled", done), nil
+				result, finished, err := e.journalLocalTool(ctx, sess, repoDir, attempt, tc.ToolUseID, spec.Name, args, "intent_settled", execute)
+				settled = finished
+				return result, err
 			},
 		}))
 	}

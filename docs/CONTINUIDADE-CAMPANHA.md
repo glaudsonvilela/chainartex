@@ -493,3 +493,25 @@ Frontend e configuração do provedor preservados. Norma continua restrita a mis
 locais com HuntMode=false; missão contínua/externa usa o caminho legado.
 PR #6 empilhado sobre #5. Ainda faltam tipar todos os handlers, reconciliar journals
 após crash e medir workers/prover/juiz completos com MiniMax; não afirmar paridade.
+
+## Registro comum de execução local — 30/11/2026
+
+Branch `fix/norma-local-journal`, baseada em `e2310fa`, inicialmente limpa.
+Planejador, worker e prover Norma passam pelo mesmo registro durável SQLite.
+A admissão é atômica: recusa chamada duplicada e operação mutante com mesmo
+alvo/ação/argumentos canônicos ainda started/interrupted, mesmo com outro ID.
+Resultado estruturado limitado é persistido antes de ser devolvido à sessão.
+Transcrito da Norma não autoriza replay. Finish não aceita operações locais
+pendentes; recuperação após reinício pausa a missão local quando há incerteza.
+Leituras podem ser repetidas com novo ID. Operações desconhecidas são conservadoras.
+
+Teste concorrente: 12 disputas, uma única admissão. Reabertura conserva bloqueio.
+Falha simulada entre efeito e gravação não repete ação, bloqueia finish e pausa
+recuperação. Regressões de campanha, retomada, Norma e journal passaram com race;
+suíte Go completa passou. Contexto da nova sessão recebe projeção limitada dos
+últimos resultados duráveis, identificada como dado e não instrução.
+
+Limite: isto não é transação distribuída entre SQLite, arquivos e processo externo,
+nem garantia universal de exactly-once. Operação incerta exige reconciliação da
+sua evidência; não há confirmação automática de efeitos após crash. Modos externos
+ou contínuos permanecem fora dessa migração. Nenhum chat de usuário foi consultado.
