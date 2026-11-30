@@ -133,13 +133,13 @@ func (e *Engine) runNormaLocalPlanner(ctx context.Context, sess *graph.AuditSess
 				if err != nil {
 					return tool.Result{}, err
 				}
-				obs, finished := execute(ctx, plannerStep{Action: spec.Name, Args: args, CallID: tc.ToolUseID}, cp.ID)
+				outcome := toolOutcome{}
+				obs, finished := execute(ctx, plannerStep{Action: spec.Name, Args: args, Outcome: &outcome, CallID: tc.ToolUseID}, cp.ID)
 				if err := e.store.CompleteCheckpoint(cp.ID, "completed", truncateText(obs, 600)); err != nil {
 					return tool.Result{}, err
 				}
 				done = finished
-				b, _ := json.Marshal(map[string]any{"execution_status": "indeterminate", "observation": obs, "mission_settled": finished})
-				return tool.Text(string(b)), nil
+				return outcome.result(obs, "mission_settled", finished), nil
 			},
 		}))
 	}

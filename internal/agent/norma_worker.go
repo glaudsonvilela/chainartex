@@ -112,11 +112,11 @@ func (e *Engine) runNormaAnchoredWorker(ctx context.Context, sess *graph.AuditSe
 				if err := json.Unmarshal(raw, &args); err != nil {
 					return tool.Result{}, err
 				}
-				obs, done := execute(ctx, plannerStep{Action: spec.Name, Args: args})
+				outcome := toolOutcome{}
+				obs, done := execute(ctx, plannerStep{Action: spec.Name, Args: args, Outcome: &outcome})
 				settled = done
 				// Domain handlers still own evidence. Never promote a string to successful proof.
-				b, _ := json.Marshal(map[string]any{"execution_status": "indeterminate", "observation": obs, "intent_settled": done})
-				return tool.Text(string(b)), nil
+				return outcome.result(obs, "intent_settled", done), nil
 			},
 		}))
 	}

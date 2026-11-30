@@ -453,3 +453,43 @@ do pipeline completo de workers/juiz. Manifesto e reprodução em benchmarks/nor
 PR inicial de integração: #4 (base fix/compiler-recovery).
 PR de migração local: #5 (base fix/tool-runtime-integrity).
 Suíte Go final, testes race relevantes, build e go vet aprovados. VM não alterada.
+
+## Resultados de ferramentas e confirmação conservadora — 30/11/2026
+
+Branch `fix/norma-tool-outcomes`, baseada em `946334c`, checkout inicialmente
+limpo. Resultado por chamada preenchido exclusivamente pelo host (excluído do
+JSON do modelo): leitura de código, Slither e Foundry/fuzzer nos três adaptadores
+Norma. Falhas/rejeições propagam IsError; texto não classifica sucesso. Compilação
+sem teste aprovado permanece inconclusiva: os booleanos disponíveis não distinguem
+toda falha de infraestrutura de falha de propriedade. Aprovação não confere prova.
+Handlers ainda sem resultado estruturado continuam indeterminados.
+
+Leitura usa os.Root para impedir saída por symlink e retorna erro tipado. Prover
+não confirma prova quando snapshot falha ou vínculo está ausente; antes, erro de
+snapshot podia deixar a confirmação prosseguir. Não reescreve histórico existente.
+
+Validação: suíte Go completa, regressões race de Norma/resultados/campanha/retomada,
+build e vet passaram. Teste live opt-in usa MiniMax configurado, banco temporário,
+fixture sintética, leitura e finish; não mede descoberta ou workers/prover completos.
+Usuário autorizou credencial NVIDIA existente e implantação nesta etapa. Credencial
+permanece na VM e não é exibida. Antes da implantação: somente contagem agregada,
+uma missão paused. Resultado live e manifesto serão registrados após a validação.
+
+Validação real concluída: `minimaxai/minimax-m3.1-flash` / NVIDIA, sem fallback,
+1 read_code, 2 turnos, 2.361 tokens totais, 95,371 s, completed. Fixture sintética,
+banco temporário; não é benchmark de descoberta nem validação integral do juiz.
+
+Implantado `7df67c3` após autorização explícita: API e web ativos/HTTP 200;
+contagem antes/depois: uma missão paused. Nenhuma retomada automática, nenhum
+merge em main. SHA256 do binário:
+`576de0d4b7df96f89f2c094547ef4f6ca74eac185f98469ce076a355879fc513`.
+Backup de binário e SQLite:
+`/opt/chainartex/backups/norma-tool-outcomes-7df67c3-20261130T034816Z`.
+Fonte correspondente preservada em
+`/opt/chainartex/releases/norma-tool-outcomes-7df67c3`; binário ativo em bin/.
+O checkout antigo na raiz não foi sobrescrito: consultar o manifesto antes de
+recompilar ou implantar. Manifesto: `/opt/chainartex/deployed-norma-tool-outcomes.json`.
+Frontend e configuração do provedor preservados. Norma continua restrita a missões
+locais com HuntMode=false; missão contínua/externa usa o caminho legado.
+PR #6 empilhado sobre #5. Ainda faltam tipar todos os handlers, reconciliar journals
+após crash e medir workers/prover/juiz completos com MiniMax; não afirmar paridade.

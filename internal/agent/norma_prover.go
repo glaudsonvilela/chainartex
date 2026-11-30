@@ -61,10 +61,10 @@ func (e *Engine) runNormaLocalProver(ctx context.Context, sess *graph.AuditSessi
 			if err := json.Unmarshal(raw, &args); err != nil {
 				return tool.Result{}, err
 			}
-			obs, finished := execute(ctx, plannerStep{Action: spec.Name, Args: args})
+			outcome := toolOutcome{}
+			obs, finished := execute(ctx, plannerStep{Action: spec.Name, Args: args, Outcome: &outcome})
 			done = finished
-			data, _ := json.Marshal(map[string]any{"execution_status": "indeterminate", "observation": obs, "settled": done})
-			return tool.Text(string(data)), nil
+			return outcome.result(obs, "settled", done), nil
 		}}))
 	}
 	state := ""
