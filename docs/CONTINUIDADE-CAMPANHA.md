@@ -363,3 +363,9 @@ caso permanece explicitamente fora da recuperação automática.
 Implantação pendente: uma missão estava `running` na consulta agregada. Binário
 preparado, sem reiniciar ou interromper a missão. Aguardando escolha do operador
 para a janela de atualização; não ler o chat nem retomar auditorias automaticamente.
+
+Revisão adicional de ferramentas: Slither podia retornar JSON `success:false` e
+ser marcado como sucesso pelo integrador. Agora preserva `error` e retorna falha
+sem achados. Regressão usa executável simulado, sem auditar código externo.
+O usuário confirmou que pausaria a missão e o estado agregado foi conferido como
+`paused`; autorizada a aplicação sem retomar automaticamente a missão.

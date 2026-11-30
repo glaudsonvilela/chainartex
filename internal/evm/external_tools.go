@@ -73,7 +73,8 @@ func RunSlither(ctx context.Context, targetPath, slitherBin, foundryBinDir strin
 	}
 
 	var parsed struct {
-		Success bool `json:"success"`
+		Success bool   `json:"success"`
+		Error   string `json:"error"`
 		Results struct {
 			Detectors []struct {
 				Check       string `json:"check"`
@@ -94,6 +95,12 @@ func RunSlither(ctx context.Context, targetPath, slitherBin, foundryBinDir strin
 	if err := json.Unmarshal(raw, &parsed); err != nil {
 		rep.Success = false
 		rep.Summary = "Failed to parse Slither JSON: " + err.Error()
+		return nil, rep
+	}
+
+	if !parsed.Success {
+		rep.Success = false
+		rep.Summary = "Slither reported execution failure: " + truncate(parsed.Error, 320)
 		return nil, rep
 	}
 
