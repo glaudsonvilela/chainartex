@@ -130,6 +130,18 @@ func TestCampaignCreditNeedsBindingReviewAndIsRevocable(t *testing.T) {
 	if view.TeamPoints != 10 {
 		t.Fatalf("expected reviewed credit: %+v", view)
 	}
+	finding.Evidence["judge_available"] = false
+	if err = s.UpsertExplorationNode(finding); err != nil {
+		t.Fatal(err)
+	}
+	view, _ = e.Campaign("score")
+	if view.Validated != 0 || view.TeamPoints != 0 {
+		t.Fatal("unavailable judge retained validation credit")
+	}
+	finding.Evidence["judge_available"] = true
+	if err = s.UpsertExplorationNode(finding); err != nil {
+		t.Fatal(err)
+	}
 	dup := finding
 	dup.ID = "dup"
 	if err = s.UpsertExplorationNode(dup); err != nil {

@@ -147,7 +147,6 @@ func ValidatePoCExecutionBinding(
 		if pocRunID != "" {
 			if n.ID == pocRunID {
 				candidates = append(candidates, n)
-				break
 			}
 			continue
 		}
@@ -163,13 +162,17 @@ func ValidatePoCExecutionBinding(
 		return false, "Nenhuma execução Foundry vinculada (poc_run_id) foi informada ou encontrada para este achado.", nil
 	}
 
+	if pocRunID != "" && len(candidates) != 1 {
+		return false, "Identidade da execução ambígua; confirmação bloqueada.", nil
+	}
+
 	for _, run := range candidates {
+		if snap.Session.ID != "" && run.AuditID != snap.Session.ID {
+			continue
+		}
 		compiled := boolFromEvidence(run.Evidence, "compiled")
 		passed := boolFromEvidence(run.Evidence, "passed")
-		solCode := strings.TrimSpace(fmt.Sprintf("%v", run.Evidence["solidity_code"]))
-		if solCode == "<nil>" {
-			solCode = ""
-		}
+		solCode := evidenceString(run.Evidence, "solidity_code")
 		if !compiled || !passed {
 			continue
 		}
@@ -237,24 +240,24 @@ func VerifyObjectiveCompletion(
 		return false, fmt.Sprintf("Verificador Independente recusou conclusão: ainda existem %d tarefa(s) pendentes. Retome a investigação ou adie explicitamente com motivo usando defer_quest.", runningIntents)
 	}
 
-	// 2. If the summary or evidence claims a VERIFIED-POC, verify that a finding with valid PoC binding actually exists
-	combinedUpper := strings.ToUpper(summary + "\n" + evidence)
-	if strings.Contains(combinedUpper, "VERIFIED-POC") {
-		verifiedCount := 0
-		for _, n := range snap.ExplorationNodes {
-			if n.Kind == "finding" && fmt.Sprintf("%v", n.Evidence["proof_status"]) == "VERIFIED-POC" {
-				ok, _, _ := ValidatePoCExecutionBinding(snap, evidenceString(n.Evidence, "poc_run_id"), n.ParentID, evidenceString(n.Evidence, "file"), evidenceString(n.Evidence, "function"), n.Title)
-				if ok {
-					verifiedCount++
-				}
-			}
+	// Every persisted proof claim must have evidence, regardless of whether
+	// the model repeats its marker in the final prose.
+	verifiedCount := 0
+	for _, n := range snap.ExplorationNodes {
+		if n.Kind != "finding" || evidenceString(n.Evidence, "proof_status") != "VERIFIED-POC" {
+			continue
 		}
-		if verifiedCount == 0 {
-			return false, "Verificador Independente recusou conclusão: o resumo afirma existir um achado 'VERIFIED-POC', mas não há nenhum nó de achado com prova Foundry vinculada no Exploration Graph."
+		ok, _, _ := ValidatePoCExecutionBinding(snap, evidenceString(n.Evidence, "poc_run_id"), n.ParentID, evidenceString(n.Evidence, "file"), evidenceString(n.Evidence, "function"), n.Title)
+		if !ok {
+			return false, "Conclusão bloqueada: achado rotulado VERIFIED-POC sem execução válida: " + n.ID
 		}
+		verifiedCount++
+	}
+	if strings.Contains(strings.ToUpper(summary+"\n"+evidence), "VERIFIED-POC") && verifiedCount == 0 {
+		return false, "Conclusão bloqueada: o resumo afirma VERIFIED-POC sem achado com execução válida."
 	}
 
-	// 3. If any confirmed findings are still awaiting Judge review or failed PoC binding while claimed as verified
+	// 3. Check cited local artifacts. Final Judge state is checked after review.
 	if strings.TrimSpace(workDir) != "" && hasLocalSolidityProject(workDir) {
 		matches := reCitedSolPath.FindAllString(evidence, -1)
 		for _, relPath := range matches {
@@ -272,14 +275,8 @@ func boolFromEvidence(ev map[string]any, key string) bool {
 	if ev == nil {
 		return false
 	}
-	switch v := ev[key].(type) {
-	case bool:
-		return v
-	case string:
-		return strings.EqualFold(strings.TrimSpace(v), "true")
-	default:
-		return false
-	}
+	v, ok := ev[key].(bool)
+	return ok && v
 }
 
 func hasLocalSolidityProject(workDir string) bool {

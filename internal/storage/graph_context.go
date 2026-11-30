@@ -17,6 +17,10 @@ func (s *Store) ExplorationView(ctx context.Context, auditID string) (graph.Expl
 		return out, err
 	}
 	defer tx.Rollback()
+	var existingID string
+	if err := tx.QueryRowContext(ctx, "SELECT id FROM audits WHERE id = ?", auditID).Scan(&existingID); err != nil {
+		return out, err
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT id,audit_id,parent_id,anchor_asset_id,worker,kind,title,description,status,severity,category,confidence,evidence_json,remediation,created_at,updated_at FROM exploration_nodes WHERE audit_id=? ORDER BY id`, auditID)
 	if err != nil {
 		return out, err
@@ -106,4 +110,14 @@ func (s *Store) ExplorationView(ctx context.Context, auditID string) (graph.Expl
 	}
 	rows.Close()
 	return out, tx.Commit()
+}
+
+// EvidenceSnapshot is a graph-only snapshot for verifiers. Session contains
+// only its host-selected ID; no conversation or event payload is loaded.
+func (s *Store) EvidenceSnapshot(ctx context.Context, auditID string) (graph.AuditSnapshot, error) {
+	view, err := s.ExplorationView(ctx, auditID)
+	if err != nil {
+		return graph.AuditSnapshot{}, err
+	}
+	return graph.AuditSnapshot{Session: graph.AuditSession{ID: auditID}, AssetNodes: view.AssetNodes, AssetEdges: view.AssetEdges, ExplorationNodes: view.Nodes, ExplorationEdges: view.Edges}, nil
 }

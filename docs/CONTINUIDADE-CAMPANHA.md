@@ -613,3 +613,63 @@ Validação desta etapa: `go test ./...`, regressões de contenção com `-race`
 `go vet ./internal/evm`, build e `git diff --check` passaram. Inclui nove nomes
 inválidos, rejeição de link externo nas duas rotinas, preservação de fonte/link
 interno e teste do ambiente real recebido pelo subprocesso fictício.
+
+## Integridade da revisão final — 30/11/2026
+
+Branch `fix/final-review-integrity`, base `5c7b9db`, checkout inicialmente limpo.
+Escopo defensivo: impedir aprovação/conclusão sem evidência consistente, sem
+ampliar descoberta, geração de ataques, scheduler ou alvos externos.
+
+Correções:
+- Respostas do juiz são decodificadas isoladamente com campos obrigatórios,
+  tipos, severidade, status e confiança válidos. Uma resposta parcial não herda
+  aprovação de uma tentativa inválida anterior. Disponibilidade é definida pelo
+  host; advertência textual de known issue não substitui revisão indisponível.
+- O wrapper sem snapshot não promove um rótulo VERIFIED-POC a prova executável.
+- Falhas de leitura ou gravação da revisão propagam erro e impedem conclusão.
+  Após a revisão, uma nova leitura dos registros verifica aprovação persistida;
+  falha deixa a análise pausada e o resumo explicitamente preliminar.
+- O finish verifica todos os rótulos de prova persistidos, mesmo quando o resumo
+  não os menciona. Flags instrumentais exigem booleanos JSON; strings "true" não
+  concedem validação. Identidades duplicadas ou de outra missão são recusadas.
+- Verificadores usam EvidenceSnapshot: leitura transacional estrita dos grafos,
+  com existência da missão verificada na mesma transação, sem mensagens/eventos.
+  JSON inválido aborta; não utiliza campos parcialmente decodificados.
+- A campanha exige disponibilidade e aprovação do juiz para crédito validado.
+- Saída de Foundry com FAIL não é aprovada porque um outro teste teve PASS,
+  mesmo quando o processo retorna código zero.
+
+Validação local: suíte Go completa com 175 testes de primeiro nível aprovados,
+quatro explicitamente ignorados (não contados como aprovação), nenhuma falha.
+Os subtestes integrados cobrem resposta inválida → paused, revisão de fonte
+válida → completed, falha de persistência após aprovação → paused, refutação
+válida → completed. São sessões Norma reais com SQLite temporário e inferência
+simulada; nenhum teste Solidity ofensivo é gerado. Regressões de concorrência,
+vet, build e diff check passaram. Nenhuma credencial, chat de missão, contrato
+público ou transação foi acessado nesta etapa; zero chamadas de IA real.
+
+Limitações: não mede descoberta, qualidade de PoC ou paridade com ARTEX; não
+valida modelo real. A leitura legada de snapshots continua existindo para a UI;
+os gates usam a leitura estrita. Booleanos antigos gravados como strings precisam
+de revisão; não há migração que os converta automaticamente em confirmação.
+Não há transação distribuída que cubra toda a revisão e seus efeitos externos.
+Não houve implantação, migração do modo contínuo ou merge em main.
+
+## Implantação das PRs 9 e 10 — 30/11/2026
+
+Usuário autorizou explicitamente aplicar as mudanças no software. Implantado
+`1b4fca4` (inclui contenção do executor e integridade da revisão final), após
+confirmar o estado anterior `35c2a21` e duas missões paused. Nenhum chat foi lido.
+Backup consistente de SQLite e binário anterior:
+`/opt/chainartex/backups/final-review-1b4fca4-20261130T043938Z`.
+Fontes e binário correspondentes preservados em
+`/opt/chainartex/releases/final-review-1b4fca4`.
+Manifesto: `/opt/chainartex/deployed-final-review.json`.
+
+SHA256 do binário e do processo efetivamente em execução:
+`d12fd3667df35c27c5f2047820566ac0a362ef602b3535cfaf105eebe315ed82`.
+API e web HTTP 200, incluindo interface local em 127.0.0.1:3000. Estados antes e
+depois: paused=2. Sem retomada automática, leitura de chats, transação real ou
+merge em main. Provedor e frontend não foram modificados. O checkout antigo da
+raiz da VM permanece preservado; usar a release/manifesto para identificar as
+fontes do processo ativo. Implantação não implica paridade integral com ARTEX.

@@ -22,7 +22,7 @@ seleção por liquidez para exploração, transações reais ou execução de at
 | Contexto ao retomar | Histórico, journal e projeção limitada do grafo com consulta paginada/revisionada; sem replay de ferramentas |
 | Compactação de contexto | Norma + projeção determinística do grafo local (12.000 bytes), sem apagar evidências; não equivale ao algoritmo cold-graph do ARTEX |
 | Fila cooperativa | Quests persistentes próprias; não equivale ao scheduler do ARTEX acionado por mudanças do grafo |
-| Juiz | Implementação própria, conservadora na ausência de provedor/evidência; não migração integral da arquitetura do ARTEX |
+| Juiz | Implementação própria; resposta completa tipada, aprovação persistida e gates antes/depois da revisão; falhas pausam a conclusão. Não é migração integral do ARTEX |
 | Modo contínuo e contratos externos | Caminho legado, não migrado nem ampliado |
 | Benchmark de descoberta local | Quatro fixtures, duas repetições; resultados anteriores em benchmarks/norma |
 | MiniMax real | Read/finish medido; protocolos dos demais papéis têm teste opt-in separado |
@@ -50,3 +50,14 @@ local delimitada. Missões existentes não são convertidas nem retomadas pela i
 Consultar docs/CONTINUIDADE-CAMPANHA.md e o manifesto da VM para distinguir o código
 publicado do executável ativo. Uma operação incerta permanece pendente: conferir sua
 evidência antes de qualquer resolução explícita, sem editar o journal às cegas.
+
+
+## Validação defensiva da conclusão
+
+A branch `fix/final-review-integrity` verifica quatro desfechos de uma sessão
+local real com inferência simulada: revisão válida, refutação válida, resposta
+incompleta e falha de gravação. Os dois últimos impedem conclusão. Verificadores
+usam snapshots transacionais só de evidências; não dependem de chats. 175 testes
+Go de primeiro nível passaram, quatro foram ignorados; isso não é porcentagem de
+paridade, cobertura de código ou taxa de descoberta. A equivalência integral e o
+benchmark completo de descoberta/prova continuam não demonstrados.

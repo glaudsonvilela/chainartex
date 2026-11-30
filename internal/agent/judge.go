@@ -70,10 +70,8 @@ func EvaluateFindingDeterministic(severity, category, description, impact string
 
 // RunLLMJudgeReview performs an independent adversarial Blue-Team Judge critique on a candidate finding.
 func RunLLMJudgeReview(ctx context.Context, client *llm.Client, finding graph.ExplorationNode) (JudgeVerdict, int) {
-	hasPoC := fmt.Sprintf("%v", finding.Evidence["proof_status"]) == "VERIFIED-POC" &&
-		fmt.Sprintf("%v", finding.Evidence["poc_run_id"]) != "" &&
-		fmt.Sprintf("%v", finding.Evidence["poc_run_id"]) != "<nil>"
-	return RunLLMJudgeReviewWithContext(ctx, client, finding, "", "", hasPoC)
+	// This wrapper has no execution snapshot; a label is not host evidence.
+	return RunLLMJudgeReviewWithContext(ctx, client, finding, "", "", false)
 }
 
 // RunLLMJudgeReviewWithContext runs the independent Judge with full inheritance/recovery context and PoC execution results.
@@ -119,15 +117,7 @@ func RunLLMJudgeReviewWithContext(
 	base := EvaluateFindingDeterministic(finding.Severity, finding.Category, finding.Description, impactStr, hasCompiledPoC)
 	failClosed := func(reason string, tokens int) (JudgeVerdict, int) {
 		if len(methWarnings) > 0 {
-			return JudgeVerdict{
-				Approved:            false,
-				JudgeAvailable:      true,
-				CalibratedSeverity:  "info",
-				ProofStatus:         "REFUTED",
-				EconomicFeasibility: "Comportamento listado em Known Issues / Fora de Escopo sem prova atômica de dreno sob preço constante.",
-				Confidence:          0.95,
-				Critique:            strings.Join(methWarnings, " ") + " (" + reason + ")",
-			}, tokens
+			reason += " Alertas não adjudicados: " + strings.Join(methWarnings, " ")
 		}
 		return JudgeVerdict{
 			Approved:            false,
@@ -203,7 +193,8 @@ Responda ESTRITAMENTE com UM ÚNICO objeto JSON puro (sem markdown, sem chamadas
 				raw = raw[start : end+1]
 			}
 		}
-		if err := json.Unmarshal([]byte(raw), &parsed); err == nil && strings.TrimSpace(parsed.CalibratedSeverity) != "" {
+		if candidate, err := parseJudgeVerdict(raw); err == nil {
+			parsed = candidate
 			parsedOK = true
 			break
 		}
@@ -224,4 +215,42 @@ Responda ESTRITAMENTE com UM ÚNICO objeto JSON puro (sem markdown, sem chamadas
 		parsed.ProofStatus = "CODE-VERIFIED (PoC pendente)"
 	}
 	return parsed, totalTokens
+}
+
+// Each response is decoded independently. Missing fields cannot inherit values
+// from a previous malformed response, and the model cannot set availability.
+func parseJudgeVerdict(raw string) (JudgeVerdict, error) {
+	var wire struct {
+		Approved    *bool    `json:"approved"`
+		Severity    *string  `json:"calibrated_severity"`
+		Proof       *string  `json:"proof_status"`
+		Feasibility *string  `json:"economic_feasibility"`
+		Confidence  *float64 `json:"confidence"`
+		Critique    *string  `json:"critique"`
+	}
+	if err := json.Unmarshal([]byte(raw), &wire); err != nil {
+		return JudgeVerdict{}, err
+	}
+	if wire.Approved == nil || wire.Severity == nil || wire.Proof == nil || wire.Feasibility == nil || wire.Confidence == nil || wire.Critique == nil {
+		return JudgeVerdict{}, fmt.Errorf("incomplete judge response")
+	}
+	severity := strings.ToLower(strings.TrimSpace(*wire.Severity))
+	switch severity {
+	case "critical", "high", "medium", "low", "info":
+	default:
+		return JudgeVerdict{}, fmt.Errorf("invalid severity")
+	}
+	proof := strings.TrimSpace(*wire.Proof)
+	switch proof {
+	case "VERIFIED-POC", "CODE-VERIFIED", "CODE-VERIFIED (PoC pendente)", "REFUTED":
+	default:
+		return JudgeVerdict{}, fmt.Errorf("invalid proof status")
+	}
+	if *wire.Confidence < 0 || *wire.Confidence > 1 || strings.TrimSpace(*wire.Feasibility) == "" || strings.TrimSpace(*wire.Critique) == "" {
+		return JudgeVerdict{}, fmt.Errorf("invalid confidence or missing review rationale")
+	}
+	if *wire.Approved && proof == "REFUTED" {
+		return JudgeVerdict{}, fmt.Errorf("contradictory approval")
+	}
+	return JudgeVerdict{Approved: *wire.Approved, CalibratedSeverity: severity, ProofStatus: proof, EconomicFeasibility: *wire.Feasibility, Confidence: *wire.Confidence, Critique: *wire.Critique}, nil
 }

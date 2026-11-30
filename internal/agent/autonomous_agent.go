@@ -1073,7 +1073,7 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 					break
 				}
 			}
-			if okVer, reason := verifyFinishSnapshot(func() (graph.AuditSnapshot, error) { return e.store.GetAuditSnapshot(sess.ID) }, workDir, finalSummary, evidence, huntMode); !okVer {
+			if okVer, reason := verifyFinishSnapshot(func() (graph.AuditSnapshot, error) { return e.store.EvidenceSnapshot(ctx, sess.ID) }, workDir, finalSummary, evidence, huntMode); !okVer {
 				finalSummary = ""
 				obs = reason
 				_, _ = e.postChat(sess.ID, "system", "planner", "tool_card", "Verificador Independente Recusou Conclusão", reason, nil)
@@ -1249,7 +1249,7 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 				}
 				addObservation(obs)
 				if done {
-					ok, reason := verifyFinishSnapshot(func() (graph.AuditSnapshot, error) { return e.store.GetAuditSnapshot(sess.ID) }, workDir, "Avaliação local encerrada", "", false)
+					ok, reason := verifyFinishSnapshot(func() (graph.AuditSnapshot, error) { return e.store.EvidenceSnapshot(ctx, sess.ID) }, workDir, "Avaliação local encerrada", "", false)
 					if ok {
 						finalSummary = obs
 						completionStatus = graph.AuditCompleted
@@ -1329,7 +1329,17 @@ complete:
 	}
 	approvedFindings, refutedFindings, judgeSection := 0, 0, ""
 	if completionStatus == graph.AuditCompleted && !guard.StopRequested() && ctx.Err() == nil {
-		_, approvedFindings, refutedFindings, judgeSection = e.RunFinalVerificationAndJudgePhase(ctx, &sess, workDir, client, guard)
+		var reviewErr error
+		_, approvedFindings, refutedFindings, judgeSection, reviewErr = e.RunFinalVerificationAndJudgePhase(ctx, &sess, workDir, client, guard)
+		if reviewErr == nil {
+			if ok, reason := verifyFinalReviewSnapshot(func() (graph.AuditSnapshot, error) { return e.store.EvidenceSnapshot(ctx, sess.ID) }); !ok {
+				reviewErr = fmt.Errorf("%s", reason)
+			}
+		}
+		if reviewErr != nil {
+			completionStatus = graph.AuditPaused
+			finalSummary = "Conclusão bloqueada: a revisão final não foi concluída. " + reviewErr.Error() + "\n\nResumo preliminar (não validado):\n" + finalSummary
+		}
 	}
 	e.syncQuestReviews(sess.ID)
 	if qs, err := e.store.ListQuests(sess.ID); err == nil {

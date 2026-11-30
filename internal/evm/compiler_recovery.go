@@ -161,6 +161,9 @@ func classifySandboxExecution(output string, runErr error) (compiled, passed boo
 	}
 	executed := regexp.MustCompile(`(?m)^\[(PASS|FAIL[^]]*)\] `).MatchString(output)
 	compiled = executed || strings.Contains(output, "Compiler run successful")
-	passed = runErr == nil && executed && strings.Contains(output, "[PASS]")
+	// Foundry can be configured to exit successfully despite failing tests.
+	// A passing neighbour must never mask a reported failure.
+	hasFailure := regexp.MustCompile(`(?m)^\[FAIL[^]]*\] `).MatchString(output)
+	passed = runErr == nil && executed && !hasFailure && regexp.MustCompile(`(?m)^\[PASS\] `).MatchString(output)
 	return
 }

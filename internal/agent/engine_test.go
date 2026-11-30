@@ -682,16 +682,19 @@ contract PoC_Underflow {
 		ID: fID, AuditID: sess.ID, Worker: "worker-1", Kind: "finding",
 		Title: "Underflow em normalDeleverage quando subcolateralizado", Severity: "high", Category: "logic",
 		Description: "supply - theoreticalSupply dá panic 0x11 quando borrow*MAX_BPS/cf > supply.",
-		Status: "confirmed", Remediation: "Saturar em zero ou usar repay direto.",
+		Status:      "confirmed", Remediation: "Saturar em zero ou usar repay direto.",
 		Evidence: map[string]any{
 			"file": "contracts/AaveLeverageStrategy.sol", "line": 8, "function": "normalDeleverage",
 			"impact": "Bloqueia desalavancagem no pior cenário.", "proof_status": "CODE-VERIFIED (PoC pendente)",
 		},
 	})
 
-	verifiedPoCs, approvedFindings, refutedByJudge, section := eng.RunFinalVerificationAndJudgePhase(
+	verifiedPoCs, approvedFindings, refutedByJudge, section, reviewErr := eng.RunFinalVerificationAndJudgePhase(
 		context.Background(), &sess, repoDir, eng.clientForSession(sess), guard,
 	)
+	if reviewErr != nil {
+		t.Fatal(reviewErr)
+	}
 	if verifiedPoCs != 1 || approvedFindings != 1 || refutedByJudge != 0 {
 		t.Fatalf("expected verifiedPoCs=1 approved=1 refuted=0, got %d/%d/%d (section=%s)", verifiedPoCs, approvedFindings, refutedByJudge, section)
 	}

@@ -27,6 +27,8 @@ func TestSandboxCompilationClassification(t *testing.T) {
 		{"compiled only", "Compiler run successful!", false, true, false},
 		{"pass", "[PASS] testFuzz_Identity(uint256) (runs: 32)", false, true, true},
 		{"counterexample", "[FAIL: assertion failed] invariant_balance()", true, true, false},
+		{"allowed failure", "[PASS] testFirst()\n[FAIL: assertion failed] testSecond()", false, true, false},
+		{"pass marker in failure", "[FAIL: expected [PASS] marker] testFailure()", false, true, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
