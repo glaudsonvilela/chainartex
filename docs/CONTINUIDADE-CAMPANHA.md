@@ -539,3 +539,46 @@ API saudável, uma missão paused antes/depois, nenhum merge em main.
 PR #7 empilhado sobre #6. Critérios de paridade e lacunas detalhados em
 `docs/ARTEX-PARIDADE.md`: scheduler por eventos, compactação de grafo, modo contínuo
  e pipeline integral medido não estão concluídos. Não afirmar adaptação completa.
+
+## Projeção limitada do grafo local — 30/11/2026
+
+Branch `feat/local-graph-context`, baseada em `148bd70`, checkout inicialmente
+limpo. Continuação defensiva: reduzir contexto sem modificar registros, status,
+cobertura ou critérios de prova. Novo leitor transacional de grafos recupera
+explorações, relações, contratos e seus metadados; não consulta mensagens/eventos.
+Evidência JSON inválida produz erro em vez de ser silenciosamente descartada.
+
+A projeção tem teto de 12.000 bytes, prioriza pendências e dependências de prova,
+conta omissões (inclusive prioritárias) e mantém IDs/âncoras/vínculos. Só considera
+frias observações explicitamente encerradas há mais de uma hora, sem dependência
+prioritária. Não apaga nem reclassifica o grafo. Ciclos são percorridos sem loop.
+É projeção determinística de contexto, não cópia do algoritmo cold-graph do ARTEX.
+
+Testes: preservação byte a byte da fonte, dependências, ciclos, omissão explícita,
+revisão estável por ordenação, leitura consistente durante escrita concorrente,
+rejeição de evidência inválida e independência das tabelas de chat.
+
+Integração: `read_local_graph` recupera por páginas índices, registros originais e
+relações dos dois grafos. Revisão SHA256 cobre conteúdo ordenado; página posterior
+exige revisão e recusa mistura de versões. Escopo da missão é fixado pelo host,
+não por argumento do modelo. Resultados são tipados e registrados como leitura.
+O planejador local usa a projeção; histórico/evidências recentes são preservados.
+Não exposto aos fluxos externos/contínuos.
+
+Medição sobre o mesmo grafo sintético de 1.005 registros: resumo anterior 208.504
+bytes, projeção 11.908 bytes, 901 registros omitidos da primeira visão, zero das
+cinco pendências prioritárias omitidas. Não é medição de tokens ou descoberta.
+Paginação recupera exatamente JSON com Unicode, evidências e metadados de ativos;
+teste integrado Norma recupera registro sob demanda. Suíte Go completa, race de
+contexto/storage/Norma/campanha/retomada e vet passaram. Limites e reprodução em
+`docs/CONTEXTO-GRAFO-LOCAL.md`. Nenhum teste foi feito com chat/contrato público.
+
+Implantado `35c2a21` sob a autorização vigente de atualização. Processo ativo com
+SHA256 `d247c460bf9ad7112cf92e40c244cde2f2626a056b509785e815f7bffcfd0186`.
+API e web ativos/HTTP 200; uma missão paused antes/depois, sem retomada automática.
+Backup `/opt/chainartex/backups/local-graph-context-35c2a21-20261130T041644Z`.
+Fonte em `/opt/chainartex/releases/local-graph-context-35c2a21` e manifesto
+`/opt/chainartex/deployed-local-graph-context.json`. Frontend/provedor preservados;
+nenhum merge em main. PR #8 empilhado sobre #7. Não houve nova chamada paga de IA:
+esta etapa foi validada com fixtures/provedor simulado. Scheduler por eventos,
+modo contínuo e validação integral de descoberta/prova continuam pendentes.

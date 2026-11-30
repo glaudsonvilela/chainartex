@@ -13,7 +13,7 @@ import (
 
 func localToolMutates(name string) bool {
 	switch name {
-	case "read_code", "read_function", "list_files", "search_symbol", "get_contract_hierarchy", "analyze_state_coupling", "analyze_callbacks_and_calls", "get_coverage_map", "query_evidence":
+	case "read_local_graph", "read_code", "read_function", "list_files", "search_symbol", "get_contract_hierarchy", "analyze_state_coupling", "analyze_callbacks_and_calls", "get_coverage_map", "query_evidence":
 		return false
 	default:
 		return true // Unknown tools must not be replayed optimistically.
