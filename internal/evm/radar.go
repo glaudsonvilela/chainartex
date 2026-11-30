@@ -18,6 +18,8 @@ import (
 
 type RadarFilter struct {
 	Chains           []string `json:"chains"`
+	LiquidityMode    string   `json:"liquidity_mode"`
+	MinReserveUSDC   int64    `json:"min_reserve_usdc"`
 	MinLiquidityUSD  float64  `json:"min_liquidity_usd"`
 	MaxAgeHours      float64  `json:"max_age_hours"`
 	OnlyHighRisk     bool     `json:"only_high_risk"`
@@ -26,49 +28,55 @@ type RadarFilter struct {
 }
 
 type RadarCandidate struct {
-	ID                  string         `json:"id"`
-	Chain               string         `json:"chain"`
-	ChainID             int64          `json:"chain_id"`
-	RPCURL              string         `json:"rpc_url"`
-	Source              string         `json:"source"`   // geckoterminal | dexscreener | defillama | onchain_logs
-	Category            string         `json:"category"` // dex_pool | yield_vault | custom_defi
-	Name                string         `json:"name"`
-	Symbol              string         `json:"symbol"`
-	ContractAddress     string         `json:"contract_address"`
-	PoolAddress         string         `json:"pool_address,omitempty"`
-	DexID               string         `json:"dex_id,omitempty"`
-	LiquidityUSD        float64        `json:"liquidity_usd"` // provider-reported, never verified USD
-	LiquidityStatus     string         `json:"liquidity_status"`
-	ObservationStatus   string         `json:"observation_status"`
-	ObservationReason   string         `json:"observation_reason,omitempty"`
-	ObservedBlock       string         `json:"observed_block,omitempty"`
-	ObservedAt          string         `json:"observed_at,omitempty"`
-	QuoteBalances       []QuoteBalance `json:"quote_balances,omitempty"`
-	RealQuoteReserveUSD float64        `json:"real_quote_reserve_usd,omitempty"`
-	LiquidityVerified   bool           `json:"liquidity_verified"`
-	FakeLiquidityReason string         `json:"fake_liquidity_reason,omitempty"`
-	Volume24hUSD        float64        `json:"volume_24h_usd"`
-	FDVUSD              float64        `json:"fdv_usd,omitempty"`
-	APY                 float64        `json:"apy,omitempty"`
-	CreatedAt           string         `json:"created_at"`
-	AgeMinutes          int            `json:"age_minutes"`
-	CodeSizeBytes       int            `json:"code_size_bytes"`
-	BytecodeFingerprint string         `json:"bytecode_fingerprint,omitempty"`
-	TemplateFamily      string         `json:"template_family,omitempty"`
-	IsLaunchpadClone    bool           `json:"is_launchpad_clone,omitempty"`
-	IsProxy             bool           `json:"is_proxy"`
-	Implementation      string         `json:"implementation,omitempty"`
-	VerifiedSource      bool           `json:"verified_source"`
-	RiskScore           int            `json:"risk_score"`
-	RiskLevel           string         `json:"risk_level"` // critical | high | medium | low
-	RiskSignals         []string       `json:"risk_signals"`
-	DangerSelectors     []string       `json:"danger_selectors,omitempty"`
-	ExplorerURL         string         `json:"explorer_url"`
-	DexURL              string         `json:"dex_url,omitempty"`
+	ID                  string           `json:"id"`
+	ReserveEvidence     *ReserveEvidence `json:"reserve_evidence,omitempty"`
+	Chain               string           `json:"chain"`
+	ChainID             int64            `json:"chain_id"`
+	RPCURL              string           `json:"rpc_url"`
+	Source              string           `json:"source"`   // geckoterminal | dexscreener | defillama | onchain_logs
+	Category            string           `json:"category"` // dex_pool | yield_vault | custom_defi
+	Name                string           `json:"name"`
+	Symbol              string           `json:"symbol"`
+	ContractAddress     string           `json:"contract_address"`
+	PoolAddress         string           `json:"pool_address,omitempty"`
+	DexID               string           `json:"dex_id,omitempty"`
+	LiquidityUSD        float64          `json:"liquidity_usd"` // provider-reported, never verified USD
+	LiquidityStatus     string           `json:"liquidity_status"`
+	ObservationStatus   string           `json:"observation_status"`
+	ObservationReason   string           `json:"observation_reason,omitempty"`
+	ObservedBlock       string           `json:"observed_block,omitempty"`
+	ObservedAt          string           `json:"observed_at,omitempty"`
+	QuoteBalances       []QuoteBalance   `json:"quote_balances,omitempty"`
+	RealQuoteReserveUSD float64          `json:"real_quote_reserve_usd,omitempty"`
+	LiquidityVerified   bool             `json:"liquidity_verified"`
+	FakeLiquidityReason string           `json:"fake_liquidity_reason,omitempty"`
+	Volume24hUSD        float64          `json:"volume_24h_usd"`
+	FDVUSD              float64          `json:"fdv_usd,omitempty"`
+	APY                 float64          `json:"apy,omitempty"`
+	CreatedAt           string           `json:"created_at"`
+	AgeMinutes          int              `json:"age_minutes"`
+	CodeSizeBytes       int              `json:"code_size_bytes"`
+	BytecodeFingerprint string           `json:"bytecode_fingerprint,omitempty"`
+	TemplateFamily      string           `json:"template_family,omitempty"`
+	IsLaunchpadClone    bool             `json:"is_launchpad_clone,omitempty"`
+	IsProxy             bool             `json:"is_proxy"`
+	Implementation      string           `json:"implementation,omitempty"`
+	VerifiedSource      bool             `json:"verified_source"`
+	RiskScore           int              `json:"risk_score"`
+	RiskLevel           string           `json:"risk_level"` // critical | high | medium | low
+	RiskSignals         []string         `json:"risk_signals"`
+	DangerSelectors     []string         `json:"danger_selectors,omitempty"`
+	ExplorerURL         string           `json:"explorer_url"`
+	DexURL              string           `json:"dex_url,omitempty"`
 }
 
 type RadarScanResult struct {
 	ScannedAt       string           `json:"scanned_at"`
+	ReportsFound    int              `json:"reports_found"`
+	Inspected       int              `json:"inspected"`
+	NotInspected    int              `json:"not_inspected"`
+	Excluded        map[string]int   `json:"excluded"`
+	Qualified       int              `json:"qualified"`
 	DurationMs      int64            `json:"duration_ms"`
 	Filter          RadarFilter      `json:"filter"`
 	TotalDiscovered int              `json:"total_discovered"`
@@ -335,6 +343,18 @@ func ComputeStructuralBytecodeFingerprint(codeSize int, selectors []string, opCo
 // and is independent of audit orchestration.
 func ScanLiveEVMRadar(ctx context.Context, filter RadarFilter) (RadarScanResult, error) {
 	start := time.Now()
+	if filter.LiquidityMode == "" {
+		filter.LiquidityMode = "reserve_usdc"
+	}
+	if filter.LiquidityMode != "reserve_usdc" && filter.LiquidityMode != "reported" {
+		return RadarScanResult{}, fmt.Errorf("modo de liquidez inválido")
+	}
+	if filter.MinReserveUSDC == 0 {
+		filter.MinReserveUSDC = 1000
+	}
+	if filter.MinReserveUSDC < 1 || filter.MinReserveUSDC > 1000000000000 {
+		return RadarScanResult{}, fmt.Errorf("reserva mínima inválida")
+	}
 	filter.OnlyHighRisk = false // legacy request field; no risk selection in market monitoring
 	if len(filter.Chains) == 0 {
 		filter.Chains = []string{"base", "arbitrum", "bsc", "ethereum", "optimism", "polygon"}
@@ -349,6 +369,10 @@ func ScanLiveEVMRadar(ctx context.Context, filter RadarFilter) (RadarScanResult,
 		filter.Limit = 30
 	}
 
+	reportedMinimum := filter.MinLiquidityUSD
+	if filter.LiquidityMode == "reserve_usdc" {
+		reportedMinimum = 0
+	}
 	var (
 		mu      sync.Mutex
 		rawList []RadarCandidate
@@ -364,7 +388,7 @@ func ScanLiveEVMRadar(ctx context.Context, filter RadarFilter) (RadarScanResult,
 		wg.Add(1)
 		go func(cKey string) {
 			defer wg.Done()
-			items := fetchGeckoNewPools(ctx, cKey, filter.MinLiquidityUSD, filter.MaxAgeHours)
+			items := fetchGeckoNewPools(ctx, cKey, reportedMinimum, filter.MaxAgeHours)
 			mu.Lock()
 			rawList = append(rawList, items...)
 			mu.Unlock()
@@ -375,7 +399,7 @@ func ScanLiveEVMRadar(ctx context.Context, filter RadarFilter) (RadarScanResult,
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		items := fetchDexScreenerLatestEVM(ctx, filter.Chains, filter.MinLiquidityUSD, filter.MaxAgeHours)
+		items := fetchDexScreenerLatestEVM(ctx, filter.Chains, reportedMinimum, filter.MaxAgeHours)
 		mu.Lock()
 		rawList = append(rawList, items...)
 		mu.Unlock()
@@ -385,6 +409,7 @@ func ScanLiveEVMRadar(ctx context.Context, filter RadarFilter) (RadarScanResult,
 
 	unique := normalizeMarketReports(rawList)
 
+	reportsFound := len(unique)
 	maxInspect := 32
 	if len(unique) > maxInspect {
 		unique = unique[:maxInspect]
@@ -401,19 +426,31 @@ func ScanLiveEVMRadar(ctx context.Context, filter RadarFilter) (RadarScanResult,
 			defer func() { <-sem }()
 			triageCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
 			defer cancel()
-			observeMarketCandidate(triageCtx, &unique[idx])
+			if filter.LiquidityMode == "reserve_usdc" {
+				c := &unique[idx]
+				evidence := observePoolReserves(triageCtx, NewRPCClient(ChainPresets[c.Chain].RPCURL), c.Chain, c.PoolAddress, c.ContractAddress, time.Now())
+				c.ReserveEvidence = &evidence
+				c.LiquidityStatus = "reported"
+				c.ObservationStatus = evidence.Status
+				c.ObservationReason = evidence.Reason
+				c.ObservedBlock = evidence.Block
+			} else {
+				observeMarketCandidate(triageCtx, &unique[idx])
+			}
 		}(i)
 	}
 	triageWG.Wait()
 
-	final := unique
+	final, excluded := filterReserveReports(unique, filter)
+	qualified := len(final)
 
 	if len(final) > filter.Limit {
 		final = final[:filter.Limit]
 	}
 
 	return RadarScanResult{
-		ScannedAt:       time.Now().UTC().Format(time.RFC3339),
+		ScannedAt:    time.Now().UTC().Format(time.RFC3339),
+		ReportsFound: reportsFound, Inspected: len(unique), NotInspected: reportsFound - len(unique), Excluded: excluded, Qualified: qualified,
 		DurationMs:      time.Since(start).Milliseconds(),
 		Filter:          filter,
 		TotalDiscovered: len(final),

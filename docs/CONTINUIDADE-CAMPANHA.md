@@ -294,3 +294,32 @@ corrente e restaurar arquivos da aplicação e ambiente dos backups apropriados.
 Não restaurar automaticamente SQLite antigo. Para desfazer só o modelo, restaurar
 o ambiente anterior e o campo llm_model da missão conforme snapshot, mantendo os
 demais dados. Nenhuma alteração em main ou merge foi feita.
+
+## Radar com reserva mínima e rede automática — 29/11/2026
+
+Pedidos incrementais: melhorar filtro de liquidez, abrir verificação local/autorizada
+pelo botão e detectar rede no chat. Branch separada fix/market-reserve-filter,
+PR https://github.com/glaudsonvilela/chainartex/pull/2, baseado no PR #1 sem merge.
+
+Implantado 007be67. Critérios e limitações em docs/RADAR-LIQUIDEZ.md: USDC nativo
+em Uniswap V2 de cinco redes; formatos sem suporte e RPC inconclusivo são
+excluídos, não certificados como liquidez falsa. Formulário de análise exige
+cópia local/autorizada; metadados de mercado não viram alvos externos.
+Rede automática usa nomes/hosts exatos, não varredura on-chain. Prévia e criação
+compartilham o resolvedor. Endereço sem rede e mensagens conflitantes exigem
+correção em vez de fallback silencioso.
+
+Suíte Go completa, regressões race, build Go e Next.js/TypeScript passaram.
+Smoke da API: Base/Arbitrum detectadas (200); endereço sem rede e conflito
+rejeitados (400). API saudável, zero missões, MiniMax preservado.
+Backup: `/opt/chainartex/backups/market-reserve-007be67-20261130T015206Z`.
+Manifesto: /opt/chainartex/deployed-market-reserve.json.
+Nenhuma auditoria ou transação real iniciada para validação.
+
+Validação visual concluída: modo conservador padrão, mínimos em USDC, resumo de
+exclusões, botão abrindo formulário local com início desabilitado sem caminho/
+autorização, e prévia “Rede: base (detectada)”. Texto de teste removido. Nenhuma
+missão criada. Filtro conservador restaurado após testar o formulário no modo
+reportado. Consulta de mercado conservadora: 119 relatos, 32 examinados, zero
+aprovados, 32 sem suporte e 87 não examinados; 1.807 ms. Isso mede comportamento
+de exclusão/cobertura da amostra, não precisão geral ou descoberta de falhas.
