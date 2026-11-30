@@ -441,3 +441,15 @@ a orientação permanece pendente para continuação, inclusive na janela de fin
 Aviso de procedência e licença Apache-2.0 da dependência incluídos em third_party.
 Benchmark real com Codex, quatro fixtures e duas repetições, iniciado sobre
 `d18addd` limpo; resultado será registrado ao término, sem generalizar para produção.
+
+Benchmark concluído sobre d18addd limpo: 8/8 tentativas, TP=4, TN=4, FP=0, FN=0,
+sem abstenções/não avaliados; 239,932 s; 251.888 tokens de entrada, 4.210 de saída,
+128.384 de entrada em cache. Baseline anterior: mesmos acertos, 254,428 s,
+242.885 entrada/4.133 saída. Não atribuir diferença temporal à biblioteca; tokens
+cresceram e as medições não isolam uma única variável. Apenas quatro fixtures,
+duas famílias didáticas, duas repetições. Sem comparação real com ARTEX ou medição
+do pipeline completo de workers/juiz. Manifesto e reprodução em benchmarks/norma.
+
+PR inicial de integração: #4 (base fix/compiler-recovery).
+PR de migração local: #5 (base fix/tool-runtime-integrity).
+Suíte Go final, testes race relevantes, build e go vet aprovados. VM não alterada.
