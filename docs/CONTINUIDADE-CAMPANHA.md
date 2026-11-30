@@ -523,3 +523,19 @@ Teste opt-in adicional cobre protocolos worker/prover e juiz num caso negativo
 sintético; não gera prova ofensiva nem mede descoberta. Credencial NVIDIA usada
 somente pelo processo isolado de teste na VM. Limite HTTP 429 observado durante
 esta tentativa: não atribuir indisponibilidade do provedor ao contrato analisado.
+
+Teste real de protocolos concluído, apesar de 429 transitório recuperado dentro
+ das tentativas limitadas: MiniMax M3.1 Flash/NVIDIA; worker e prover leram a fonte
+ e encerraram; juiz disponível rejeitou a alegação falsa. 172,362 s, 3.888 tokens
+ dos papéis e 1.570 do juiz (5.458 total). Nenhuma prova executável foi gerada:
+ esse resultado mede protocolo e um caso negativo, não descoberta integral.
+
+Implantado `3207c96` sob a autorização vigente de atualização, com backup
+`/opt/chainartex/backups/norma-local-journal-3207c96-20261130T040304Z`.
+Manifesto `/opt/chainartex/deployed-norma-local-journal.json`; fonte correspondente
+em `/opt/chainartex/releases/norma-local-journal-3207c96`.
+SHA256: `bbb6400ca90aff19fdce275e6d8486c3bce0e64fde72a2a108376b836c1675f4`.
+API saudável, uma missão paused antes/depois, nenhum merge em main.
+PR #7 empilhado sobre #6. Critérios de paridade e lacunas detalhados em
+`docs/ARTEX-PARIDADE.md`: scheduler por eventos, compactação de grafo, modo contínuo
+ e pipeline integral medido não estão concluídos. Não afirmar adaptação completa.
