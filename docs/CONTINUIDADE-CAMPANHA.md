@@ -253,3 +253,40 @@ zero FP/FN/abstenções/não avaliados; 254,428 s. Evidências e limites em
 vet do benchmark e build do backend aprovados após a correção de compilação.
 A medição não inclui workers/juiz de produção e não compara desempenho ao ARTEX.
 Continua proibido retomar VM, merge ou auditorias externas sem nova autorização.
+
+## Atualização autorizada da instalação e modelo — 29/11/2026
+
+O usuário autorizou explicitamente atualizar a interface existente para a versão
+da branch revisada e, em seguida, substituir a IA por MiniMax M3.1. Essa autorização
+substitui a restrição anterior de não implantar nesta etapa; não autoriza merge ou
+retomada de auditorias externas.
+
+Implantado backend/source c5ce030 e frontend d0bdeef (rótulos passam a mostrar o
+modelo configurado, removendo anúncios fixos de Kimi). Testes Go completos e
+builds Go/Next.js/TypeScript passaram. API saudável, web HTTP 200, SQLite íntegro,
+mesma missão preservada em paused e zero missões ativas após reinícios.
+
+O catálogo autenticado NVIDIA retornou `minimaxai/minimax-m3.1-flash`; esse é o
+MiniMax M3.1 disponível no provedor. Configurados modelo principal, modelo dos
+trabalhadores/planejador rápido e modelo persistido da missão pausada. Credenciais
+existentes preservadas. Fallback de modelos permanece desativado. Budgets exclusivos
+do Nemotron zerados; o cliente não envia esse parâmetro ao MiniMax.
+
+Smoke test apenas com mensagem curta: principal respondeu OK; trabalhadores tiveram
+um timeout na primeira tentativa e responderam OK na repetição em streaming. Não
+foi feita auditoria para testar. Isso não é benchmark de qualidade ou latência do
+MiniMax; os resultados de descoberta anteriores continuam sendo do Codex.
+
+Backup da aplicação/configuração e snapshot SQLite:
+`/opt/chainartex/backups/defensive-c5ce030-20261130T013324Z`.
+SHA256 backend: `4bd6f6fc049a7a01342434ce309c6f32ea3691609070a65fa5334604fca6c55b`.
+Backup anterior à troca de modelo: `/opt/chainartex/backups/minimax-m31-20261130T013732Z`.
+Backup do frontend: `/opt/chainartex/backups/ui-d0bdeef`.
+Manifestos na VM: `deployed-defensive.json`, `deployed-minimax.json` e
+`deployed-ui-model-label.json`. Os manifestos antigos são histórico.
+
+Para reverter, conferir e parar missões/serviços primeiro, preservar o estado
+corrente e restaurar arquivos da aplicação e ambiente dos backups apropriados.
+Não restaurar automaticamente SQLite antigo. Para desfazer só o modelo, restaurar
+o ambiente anterior e o campo llm_model da missão conforme snapshot, mantendo os
+demais dados. Nenhuma alteração em main ou merge foi feita.
