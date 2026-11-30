@@ -433,3 +433,11 @@ Modo contínuo e fluxos externos não foram migrados nem ampliados. Não afirmar
 cópia integral ou paridade com ARTEX. Ainda há handlers retornando texto cujo
 status fica indeterminado; revisão/execução/prova continuam separados. Não houve
 implantação, merge, leitura de conversas pelo assistente ou auditoria externa.
+
+Validação da etapa: suíte Go completa, build backend, go vet nos pacotes alterados
+e regressões race de sessões/planejador/campanha/retomada aprovados. Regressão
+adicional impede executar resposta já superada por nova orientação do operador;
+a orientação permanece pendente para continuação, inclusive na janela de finish.
+Aviso de procedência e licença Apache-2.0 da dependência incluídos em third_party.
+Benchmark real com Codex, quatro fixtures e duas repetições, iniciado sobre
+`d18addd` limpo; resultado será registrado ao término, sem generalizar para produção.

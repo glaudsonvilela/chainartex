@@ -1033,6 +1033,11 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 			}
 			if hints := guard.DrainUserHints(); len(hints) > 0 {
 				history = appendLiveUserHints(history, hints)
+				if !huntMode && useNormaLocalWorker(sess, workDir) {
+					for _, hint := range hints {
+						guard.InjectUserHint(hint)
+					}
+				}
 				return "Operator updated the request; completion deferred.", false
 			}
 			finalSummary = strArgAny(step.Args, "summary", "description")

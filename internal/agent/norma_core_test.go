@@ -123,3 +123,29 @@ func TestNormaProverCannotCallFork(t *testing.T) {
 		t.Fatalf("err=%v dispatches=%d calls=%d", err, dispatches, calls)
 	}
 }
+
+func TestNormaPlannerDoesNotExecuteSupersededResponse(t *testing.T) {
+	root := t.TempDir()
+	guard := NewExecutionGuard(10, 100000)
+	store, err := storage.Open(filepath.Join(t.TempDir(), "audit.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	sess := graph.AuditSession{ID: "steering-fixture", TargetPath: root, Status: graph.AuditRunning, MaxTurns: 10, MaxTokenBudget: 100000}
+	store.CreateAudit(sess)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		guard.InjectUserHint("Stop this action and inspect another local property")
+		w.Write([]byte(`{"choices":[{"message":{"tool_calls":[{"id":"stale","type":"function","function":{"name":"finish","arguments":"{\"summary\":\"stale conclusion\"}"}}]}}],"usage":{"total_tokens":10}}`))
+	}))
+	defer server.Close()
+	engine := NewEngine(config.Config{WorkspaceDir: t.TempDir()}, store)
+	executed := false
+	_, err = engine.runNormaLocalPlanner(context.Background(), &sess, root, llm.NewClient("openai", server.URL, "test", "fixture"), guard, nil, func(context.Context, plannerStep, string) (string, bool) { executed = true; return "stale", true })
+	if err == nil || executed {
+		t.Fatal("superseded action executed")
+	}
+	if len(guard.DrainUserHints()) != 1 {
+		t.Fatal("operator steering was lost")
+	}
+}
