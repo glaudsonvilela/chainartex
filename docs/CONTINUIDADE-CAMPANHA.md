@@ -654,3 +654,22 @@ os gates usam a leitura estrita. Booleanos antigos gravados como strings precisa
 de revisão; não há migração que os converta automaticamente em confirmação.
 Não há transação distribuída que cubra toda a revisão e seus efeitos externos.
 Não houve implantação, migração do modo contínuo ou merge em main.
+
+## Implantação das PRs 9 e 10 — 30/11/2026
+
+Usuário autorizou explicitamente aplicar as mudanças no software. Implantado
+`1b4fca4` (inclui contenção do executor e integridade da revisão final), após
+confirmar o estado anterior `35c2a21` e duas missões paused. Nenhum chat foi lido.
+Backup consistente de SQLite e binário anterior:
+`/opt/chainartex/backups/final-review-1b4fca4-20261130T043938Z`.
+Fontes e binário correspondentes preservados em
+`/opt/chainartex/releases/final-review-1b4fca4`.
+Manifesto: `/opt/chainartex/deployed-final-review.json`.
+
+SHA256 do binário e do processo efetivamente em execução:
+`d12fd3667df35c27c5f2047820566ac0a362ef602b3535cfaf105eebe315ed82`.
+API e web HTTP 200, incluindo interface local em 127.0.0.1:3000. Estados antes e
+depois: paused=2. Sem retomada automática, leitura de chats, transação real ou
+merge em main. Provedor e frontend não foram modificados. O checkout antigo da
+raiz da VM permanece preservado; usar a release/manifesto para identificar as
+fontes do processo ativo. Implantação não implica paridade integral com ARTEX.
