@@ -323,3 +323,65 @@ missão criada. Filtro conservador restaurado após testar o formulário no modo
 reportado. Consulta de mercado conservadora: 119 relatos, 32 examinados, zero
 aprovados, 32 sem suporte e 87 não examinados; 1.807 ms. Isso mede comportamento
 de exclusão/cobertura da amostra, não precisão geral ou descoberta de falhas.
+
+## Recuperação controlada de compilador — 30/11/2026
+
+Usuário relatou `can't install missing solc 0.8.23 in offline mode` e pediu que os
+agentes resolvam a dependência automaticamente, com acesso à internet. Não foram
+lidas conversas ou evidências de missões: somente código, configuração não secreta,
+versões de ferramentas e contagem de estados das missões.
+
+Branch `fix/compiler-recovery`, baseada em `90b4b2a`. O executor compartilhado
+reconhece esse diagnóstico exato, baixa a versão publicada de linux/amd64 de
+`https://binaries.soliditylang.org/linux-amd64/`, valida SHA256 contra o índice
+oficial e publica o binário atomicamente no cache do usuário. Não executa comandos
+sugeridos pelo modelo nem aceita URL de download do modelo. Uma repetição por
+invocação, prazo total de 120 s, cooldown de 5 minutos após falha de provisionamento.
+`CHAINARTEX_COMPILER_AUTO_INSTALL=false` desabilita o provisionamento automático.
+Preparação acessa internet; teste mantém ambiente sanitizado e modo offline.
+
+Não muda pragma nem fontes do projeto: a repetição usa explicitamente a versão
+exata ausente. Projetos que exigem múltiplas versões incompatíveis podem continuar
+bloqueados; não há recuperação genérica de imports, erros de código, permissões,
+forks/RPC ou falta de ferramentas. A recuperação não é aplicada a `anvil_fork`.
+Cache verificado exige acesso ao índice; sem rede o provisionamento pode falhar.
+A mitigação existente de fallback quando namespaces não estão disponíveis permanece
+inalterada; não é isolamento completo de filesystem/processos.
+
+Classificação exige evidência positiva de compilação/execução: erro de infraestrutura
+não vira `compiled=true`. Interface identifica compilador ausente como preparação
+bloqueada, inclusive diante de título legado contraditório. Histórico persistido
+não é reescrito.
+
+Validação: suíte `go test ./...` e regressões `-race` de compilador/progresso passaram.
+Smoke opt-in local com contrato sintético, compilador fixado em 0.8.23 e cache novo:
+download oficial, SHA256, repetição offline e 32/32 execuções aprovadas, 3,24 s
+para o teste completo. Nenhum contrato público foi auditado. A primeira fixture
+sem versão fixa gerou diagnóstico diferente (nenhuma versão disponível); esse
+caso permanece explicitamente fora da recuperação automática.
+
+Implantação pendente: uma missão estava `running` na consulta agregada. Binário
+preparado, sem reiniciar ou interromper a missão. Aguardando escolha do operador
+para a janela de atualização; não ler o chat nem retomar auditorias automaticamente.
+
+Revisão adicional de ferramentas: Slither podia retornar JSON `success:false` e
+ser marcado como sucesso pelo integrador. Agora preserva `error` e retorna falha
+sem achados. Regressão usa executável simulado, sem auditar código externo.
+O usuário confirmou que pausaria a missão e o estado agregado foi conferido como
+`paused`; autorizada a aplicação sem retomar automaticamente a missão.
+
+Implantado `9b34702` com backup em
+`/opt/chainartex/backups/compiler-recovery-9b34702-20261130T025246Z` e manifesto
+`/opt/chainartex/deployed-compiler-recovery.json`. SHA256:
+`8529f8969013c67302fbd3a83b991ab4700fe68cb1e1f93a6c81f9414a22e09c`.
+Health ok e uma missão preservada como paused. Smoke sintético na própria VM,
+como usuário sherlock: recuperação 0.8.23 e 32/32 execuções, 4,04 s. Não retomada.
+
+Revisão ampliada solicitada: argumentos nativos malformados eram silenciosamente
+convertidos em mapa vazio; parser agora rejeita com orientação concreta. Validação
+de tipos/campos obrigatórios antes do despacho; schema de array de intents ganhou
+items. Workers de protocolo textual deixam de receber catálogo nativo do planner,
+que não corresponde às suas ações. Testes estruturais de 39 schemas, chamadas
+inválidas/corrigidas, lote rejeitado antes de executar, cooperação com provedor
+simulado, suíte Go completa e race passaram. Esta revisão ainda não foi implantada:
+usuário pediu comparação minuciosa do núcleo com ARTEX antes de ampliar alterações.

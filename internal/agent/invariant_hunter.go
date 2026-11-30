@@ -155,7 +155,7 @@ func (e *Engine) RunAutoInvariantFuzzerCampaign(
 		if parseErr != nil {
 			history = append(history,
 				llm.Message{Role: "assistant", Content: resp.Content},
-				llm.Message{Role: "user", Content: "ERRO: responda apenas com JSON válido {thought, action, args}."},
+				llm.Message{Role: "user", Content: plannerToolRepairFeedback(parseErr)},
 			)
 			continue
 		}

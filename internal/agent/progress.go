@@ -75,6 +75,10 @@ func explainProgress(role, agent, kind, title, content string, meta map[string]a
 		p.Result = "A saída foi registrada e está disponível nos detalhes."
 		low := strings.ToLower(title + " " + content)
 		switch {
+		case strings.Contains(low, "can't install missing solc") && strings.Contains(low, "offline mode"):
+			p.Stage = "Preparação bloqueada"
+			p.Result = "O compilador exigido não está disponível; o teste não chegou a executar."
+			p.Next = "Conferir a recuperação automática do compilador e resolver a dependência antes de repetir."
 		case strings.Contains(low, "compiled=false"):
 			p.Stage = "Impedimento técnico"
 			p.Result = "O teste não compilou; a hipótese ainda não foi testada."

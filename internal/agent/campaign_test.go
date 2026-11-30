@@ -25,11 +25,15 @@ func testCampaignRouting(t *testing.T, fastWorkers bool) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Model    string `json:"model"`
+			Tools    []any  `json:"tools"`
 			Messages []struct {
 				Content string `json:"content"`
 			} `json:"messages"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
+		if len(req.Tools) > 0 {
+			t.Error("text-action worker received incompatible planner-native catalog")
+		}
 		prompt := ""
 		for _, m := range req.Messages {
 			prompt += m.Content

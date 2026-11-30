@@ -66,3 +66,12 @@ func describePlannerTools(args map[string]any) string {
 	}
 	return llm.DescribeTools(autonomousSystemPrompt, names)
 }
+
+// Give the model a concrete repair reason, without repeating the raw arguments.
+func plannerToolRepairFeedback(err error) string {
+	reason := "nenhuma chamada de ferramenta recebida"
+	if err != nil {
+		reason = truncateText(err.Error(), 400)
+	}
+	return "CHAMADA NÃO EXECUTADA: " + reason + ". Corrija os argumentos conforme o catálogo do seu papel; não repita a mesma chamada inválida. Responda com JSON válido {thought, action, args} ou uma chamada nativa quando disponível."
+}

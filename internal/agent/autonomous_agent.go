@@ -287,7 +287,7 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 		if parseErr != nil || len(steps) == 0 {
 			history = append(history,
 				llm.Message{Role: "assistant", Content: resp.Content},
-				llm.Message{Role: "user", Content: "ERRO DE FORMATO: responda APENAS com um objeto JSON válido contendo thought, action e args."},
+				llm.Message{Role: "user", Content: plannerToolRepairFeedback(parseErr)},
 			)
 			continue
 		}
