@@ -842,6 +842,11 @@ func (e *Engine) runClosedLoop(ctx context.Context, sess graph.AuditSession) {
 	defer cancel()
 	defer e.finishRun(runCtx, sess.ID)
 
+	if e.localEvaluation != nil {
+		e.runNormaEvaluation(runCtx, sess)
+		return
+	}
+
 	// When an LLM is enabled (e.g., NVIDIA Kimi K3.1 Pro, Ollama, OpenAI, Anthropic),
 	// give the Unified Autonomous Agent full control over on-chain inspection, GitHub search/clone,
 	// Heimdall decompilation, code reading, Slither, and Foundry proofs — regardless of target type!

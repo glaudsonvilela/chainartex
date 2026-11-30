@@ -101,60 +101,8 @@ func (e *Engine) RunPoCProverWorker(
 	}
 	initPrompt.WriteString("\nREGRA OBRIGATÓRIA: você tem no máximo 1 leitura opcional. Escreva e execute 'test_hypothesis_foundry' ou 'run_stateful_fuzzer' IMEDIATAMENTE usando os construtores e o setUp() acima. Se houver erro de compilação, corrija e reexecute até passar!")
 
-	client = client.WithoutTools().WithConversation()
-	history := []llm.Message{
-		{Role: "system", Content: pocProverSystemPrompt},
-		{Role: "user", Content: initPrompt.String()},
-	}
-
-	_, _ = e.postChat(sess.ID, "system", "logic", "tool_card",
-		"PoC-Prover Ativado → "+truncateText(finding.Title, 70),
-		fmt.Sprintf("Iniciando verificação executável em Foundry para `%s` (`%s`)...", file, fn), nil)
-
-	const maxProverSteps = 10
 	readSteps := 0
-	for stepIdx := 1; stepIdx <= maxProverSteps; stepIdx++ {
-		if guard.VerificationBudgetRemaining() <= 0 {
-			break
-		}
-		compressed := append([]llm.Message(nil), history...)
-		if stepIdx == maxProverSteps {
-			compressed = append(compressed, llm.Message{
-				Role:    "user",
-				Content: "ÚLTIMO PASSO DO POC-PROVER: execute a versão corrigida de test_hypothesis_foundry agora ou chame conclude_unverifiable.",
-			})
-		}
-
-		resp, err := client.ChatHistory(ctx, compressed)
-		if err != nil {
-			if resp.TokensUsed > 0 {
-				_, sess.TokensUsed, _ = guard.ConsumeVerificationTokens(resp.TokensUsed)
-				_ = e.store.UpdateAudit(*sess)
-			}
-			result.Summary = "Erro LLM no PoC-Prover: " + err.Error()
-			break
-		}
-		_, curTokens, _ := guard.ConsumeVerificationTokens(resp.TokensUsed)
-		sess.TokensUsed = curTokens
-		_ = e.store.UpdateAudit(*sess)
-
-		step, parseErr := parsePlannerStepFromResponse(resp)
-		if parseErr != nil {
-			history = append(history,
-				llm.Message{Role: "assistant", Content: resp.Content},
-				llm.Message{Role: "user", Content: plannerToolRepairFeedback(parseErr)},
-			)
-			continue
-		}
-		history = append(history, llm.Message{Role: "assistant", Content: resp.Content})
-
-		if strings.TrimSpace(step.Thought) != "" {
-			_, _ = e.postChat(sess.ID, "assistant", "logic", "text",
-				fmt.Sprintf("PoC-Prover (Passo %d/%d) — %s", stepIdx, maxProverSteps, step.Action),
-				step.Thought, map[string]any{"worker": "poc-prover", "step": stepIdx})
-		}
-
-		var obs string
+	executeStep := func(ctx context.Context, step plannerStep) (obs string, done bool) {
 		action := strings.ToLower(strings.TrimSpace(step.Action))
 		switch action {
 		case "read_code":
@@ -193,6 +141,10 @@ func (e *Engine) RunPoCProverWorker(
 			}
 
 		case "test_hypothesis_foundry", "run_stateful_fuzzer", "test_on_anvil_fork":
+			if action == "test_on_anvil_fork" && useNormaLocalWorker(*sess, repoDir) {
+				obs = "Fork/RPC is unavailable in the local Norma scope; use local fixtures."
+				break
+			}
 			result.Attempted = true
 			testName := sanitizeTestName(strArgAny(step.Args, "test_name", "name", "testName"))
 			solCode := strArgAny(step.Args, "solidity_code", "code", "solidity", "test_code")
@@ -277,7 +229,7 @@ func (e *Engine) RunPoCProverWorker(
 					}
 					result.Verified = true
 					result.Summary = fmt.Sprintf("VERIFIED-POC (run_id=%s): teste `%s` (%s) compilou, passou em %dms e comprovou vínculo com `%s`.", tID, testName, mode, res.DurationMs, res.SrcDir)
-					return result
+					return obs, true
 				}
 				obs = fmt.Sprintf("Foundry result (compiled=%v, passed=%v, src=%s, %dms):\n%s\n\nAnalise o erro acima, corrija o código Solidity e tente novamente!", res.Compiled, res.Passed, res.SrcDir, res.DurationMs, res.Output)
 			}
@@ -285,13 +237,80 @@ func (e *Engine) RunPoCProverWorker(
 		case "conclude_unverifiable":
 			reason := strArgAny(step.Args, "reason", "description", "summary")
 			result.Summary = "PoC não verificável automaticamente no sandbox offline: " + reason
-			return result
+			return obs, true
 
 		default:
 			obs = fmt.Sprintf("Ação desconhecida no PoC-Prover: %s. Use read_code, read_function, test_hypothesis_foundry, run_stateful_fuzzer ou conclude_unverifiable.", step.Action)
 		}
 
-		history = append(history, llm.Message{Role: "user", Content: observationForHistory(repoDir, obs)})
+		return obs, false
+	}
+	if useNormaLocalWorker(*sess, repoDir) {
+		err := e.runNormaLocalProver(ctx, sess, repoDir, client, guard, initPrompt.String(), executeStep)
+		if err != nil && result.Summary == "" {
+			result.Summary = "Verificação local interrompida: " + err.Error()
+		}
+	} else {
+		client = client.WithoutTools().WithConversation()
+		history := []llm.Message{
+			{Role: "system", Content: pocProverSystemPrompt},
+			{Role: "user", Content: initPrompt.String()},
+		}
+
+		_, _ = e.postChat(sess.ID, "system", "logic", "tool_card",
+			"PoC-Prover Ativado → "+truncateText(finding.Title, 70),
+			fmt.Sprintf("Iniciando verificação executável em Foundry para `%s` (`%s`)...", file, fn), nil)
+
+		const maxProverSteps = 10
+		for stepIdx := 1; stepIdx <= maxProverSteps; stepIdx++ {
+			if guard.VerificationBudgetRemaining() <= 0 {
+				break
+			}
+			compressed := append([]llm.Message(nil), history...)
+			if stepIdx == maxProverSteps {
+				compressed = append(compressed, llm.Message{
+					Role:    "user",
+					Content: "ÚLTIMO PASSO DO POC-PROVER: execute a versão corrigida de test_hypothesis_foundry agora ou chame conclude_unverifiable.",
+				})
+			}
+
+			resp, err := client.ChatHistory(ctx, compressed)
+			if err != nil {
+				if resp.TokensUsed > 0 {
+					_, sess.TokensUsed, _ = guard.ConsumeVerificationTokens(resp.TokensUsed)
+					_ = e.store.UpdateAudit(*sess)
+				}
+				result.Summary = "Erro LLM no PoC-Prover: " + err.Error()
+				break
+			}
+			_, curTokens, _ := guard.ConsumeVerificationTokens(resp.TokensUsed)
+			sess.TokensUsed = curTokens
+			_ = e.store.UpdateAudit(*sess)
+
+			step, parseErr := parsePlannerStepFromResponse(resp)
+			if parseErr != nil {
+				history = append(history,
+					llm.Message{Role: "assistant", Content: resp.Content},
+					llm.Message{Role: "user", Content: plannerToolRepairFeedback(parseErr)},
+				)
+				continue
+			}
+			history = append(history, llm.Message{Role: "assistant", Content: resp.Content})
+
+			if strings.TrimSpace(step.Thought) != "" {
+				_, _ = e.postChat(sess.ID, "assistant", "logic", "text",
+					fmt.Sprintf("PoC-Prover (Passo %d/%d) — %s", stepIdx, maxProverSteps, step.Action),
+					step.Thought, map[string]any{"worker": "poc-prover", "step": stepIdx})
+			}
+
+			obs, done := executeStep(ctx, step)
+			if done {
+				return result
+			}
+
+			history = append(history, llm.Message{Role: "user", Content: observationForHistory(repoDir, obs)})
+		}
+
 	}
 
 	if result.Summary == "" {

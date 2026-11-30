@@ -417,3 +417,39 @@ comum após adaptação dos resultados tipados. Não afirmar implementação de 
 as diferenças nem paridade com ARTEX. Ver `docs/NORMA-INTEGRACAO.md` para uso,
 componentes da biblioteca, limitações e comandos de verificação. VM permanece no
 estado anteriormente implantado; não confundir publicação do código com ativação.
+
+## Núcleo local conduzido pela Norma — etapa em validação
+
+Branch `feat/norma-local-core`, baseada em `b637083`. Pedido posterior: aproximar
+o núcleo do ARTEX mantendo adaptação blockchain. Migração efetiva do planejador
+local limitado, workers ancorados locais, prover local e benchmark para sessões
+Norma; despacho Solidity extraído em callbacks, esquemas vinculados por papel.
+Ponte preserva cliente/provedor configurado e separa total de tokens conhecido de
+breakdown desconhecido. Preservados contexto salvo e gastos na retomada, gates de
+finish, fila e revisão de evidências. Ferramentas externas não são registradas no
+núcleo local, e quests fora da raiz são recusadas antes de reenvio.
+
+Modo contínuo e fluxos externos não foram migrados nem ampliados. Não afirmar
+cópia integral ou paridade com ARTEX. Ainda há handlers retornando texto cujo
+status fica indeterminado; revisão/execução/prova continuam separados. Não houve
+implantação, merge, leitura de conversas pelo assistente ou auditoria externa.
+
+Validação da etapa: suíte Go completa, build backend, go vet nos pacotes alterados
+e regressões race de sessões/planejador/campanha/retomada aprovados. Regressão
+adicional impede executar resposta já superada por nova orientação do operador;
+a orientação permanece pendente para continuação, inclusive na janela de finish.
+Aviso de procedência e licença Apache-2.0 da dependência incluídos em third_party.
+Benchmark real com Codex, quatro fixtures e duas repetições, iniciado sobre
+`d18addd` limpo; resultado será registrado ao término, sem generalizar para produção.
+
+Benchmark concluído sobre d18addd limpo: 8/8 tentativas, TP=4, TN=4, FP=0, FN=0,
+sem abstenções/não avaliados; 239,932 s; 251.888 tokens de entrada, 4.210 de saída,
+128.384 de entrada em cache. Baseline anterior: mesmos acertos, 254,428 s,
+242.885 entrada/4.133 saída. Não atribuir diferença temporal à biblioteca; tokens
+cresceram e as medições não isolam uma única variável. Apenas quatro fixtures,
+duas famílias didáticas, duas repetições. Sem comparação real com ARTEX ou medição
+do pipeline completo de workers/juiz. Manifesto e reprodução em benchmarks/norma.
+
+PR inicial de integração: #4 (base fix/compiler-recovery).
+PR de migração local: #5 (base fix/tool-runtime-integrity).
+Suíte Go final, testes race relevantes, build e go vet aprovados. VM não alterada.

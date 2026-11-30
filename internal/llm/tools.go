@@ -47,6 +47,7 @@ func boolProp(desc string) map[string]any {
 // so compatible providers return structured tool_calls instead of fragile prose JSON.
 func AutonomousToolSpecs() []ToolSpec {
 	return []ToolSpec{
+		{Name: "propose_hypothesis", Description: "Registra hipótese local não confirmada para avaliação", Parameters: objSchema(map[string]any{"title": strProp("Título"), "category": strProp("Categoria"), "severity": strProp("Severidade proposta"), "reasoning": strProp("Observação e propriedade a testar")}, "title", "reasoning")},
 		{Name: "list_files", Description: "Lista arquivos do workspace/repositório paginados.", Parameters: objSchema(map[string]any{"subdir": strProp("Subdiretório"), "offset": intProp("Offset de paginação")})},
 		{Name: "read_code", Description: "Lê linhas de arquivo local de código, documentação ou deployment.", Parameters: objSchema(map[string]any{"file": strProp("Caminho relativo do arquivo"), "start_line": intProp("Linha inicial"), "end_line": intProp("Linha final")}, "file")},
 		{Name: "read_function", Description: "Lê uma função Solidity (resolve herança automaticamente).", Parameters: objSchema(map[string]any{"file": strProp("Caminho relativo do arquivo"), "function": strProp("Nome da função, receive, fallback, constructor ou modifier")}, "file", "function")},

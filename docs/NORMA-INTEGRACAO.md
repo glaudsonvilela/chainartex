@@ -90,3 +90,32 @@ corrigida → leitura da fixture; caminho que escapa da raiz → rejeição; os 
 retornam ao modelo; retomada persistida não repete ferramentas. Também há regressões
 para shell inexistente, limite de turnos, cancelamento, symlink externo e retomada
 com raiz diferente. Os testes de payload verificam ambos os formatos de provedor.
+
+## Migração do núcleo local (etapa seguinte)
+
+Além do piloto CLI, o planejador de missões locais **com modo contínuo desligado**,
+workers locais ancorados, verificador local de provas e perfil de benchmark agora
+passam pelo ciclo real de sessões da Norma. Os switches de domínio foram extraídos
+em callbacks; registradores por papel vinculam seus schemas e handlers. A ponte
+mantém o cliente já configurado do ChainArtex (roteamento, fallback e limites do
+provedor), sem inventar uma divisão input/output quando só há total de tokens.
+
+O catálogo local não contém busca de mercado, shell, RPC, fork ou seleção de alvos
+públicos. A biblioteca controla os turnos e pares chamada/resultado; o ChainArtex
+conserva filas cooperativas, orçamentos, pausas, classificadores e gates de prova.
+Retomar uma missão preserva fatos/diretrizes SQLite; cada tentativa SDK recebe um
+transcrito novo, sem replay automático de ações mutantes. Isso não é garantia
+exactly-once após crash. IDs repetidos na tentativa não são reexecutados.
+
+A configuração histórica de modo contínuo não foi alterada. Missões com esse modo
+ligado e fluxos externos continuam legados. Isso evita ampliar a busca autônoma
+por contratos públicos. A implementação não é cópia integral do ARTEX: o projeto
+original está indisponível, a referência é BaaRai/ARTEX, e as decisões de domínio,
+armazenamento e orquestração de campanha continuam próprias do ChainArtex.
+
+Testes adicionais cobrem lote nativo válido/inválido, catálogo efetivamente
+restrito, fim condicionado ao verificador, restauração de contexto/orçamento,
+cooperação com repasses, tentativa de fork rejeitada antes do dispatcher e
+inferência interrompida sem repetir o orçamento de retries do cliente. O perfil
+local de avaliação usa três ferramentas fechadas, sob o mesmo harness Norma,
+com pontuação diferencial fora do contexto do modelo.

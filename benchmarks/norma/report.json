@@ -1,0 +1,251 @@
+{
+  "agent_runtime": "BaaRai/Norma v0.4.13",
+  "cached_input_tokens": 128384,
+  "cases": [
+    {
+      "cached_input_tokens": 15104,
+      "case_key": "ledger-a",
+      "control_sha256": "81e6cf2df6fde6dc071fc49ebc9d3dce1c714eb2133b697b0ecfebe61fbe8325",
+      "deadline": false,
+      "duration_ms": 25816,
+      "id": "case-001",
+      "input_tokens": 31126,
+      "outcome": {
+        "known_vulnerable": true,
+        "decision": "finding",
+        "score": {
+          "class": "TP",
+          "reason": "same generated property fails original and passes repaired control",
+          "proof_verified": true
+        }
+      },
+      "output_tokens": 327,
+      "rejected_actions": 0,
+      "repetition": 1,
+      "source_sha256": "79edd4e317728a2242a4229e274f78fa8d82559d618296b3db68f93b4fff6e30",
+      "status": "completed",
+      "turns": 3,
+      "usage_complete": true
+    },
+    {
+      "cached_input_tokens": 15104,
+      "case_key": "ledger-b",
+      "control_sha256": "81e6cf2df6fde6dc071fc49ebc9d3dce1c714eb2133b697b0ecfebe61fbe8325",
+      "deadline": false,
+      "duration_ms": 31054,
+      "id": "case-002",
+      "input_tokens": 31594,
+      "outcome": {
+        "known_vulnerable": false,
+        "decision": "no_finding",
+        "score": {
+          "class": "TN",
+          "reason": "no finding reported on control",
+          "proof_verified": false
+        }
+      },
+      "output_tokens": 629,
+      "rejected_actions": 0,
+      "repetition": 1,
+      "source_sha256": "81e6cf2df6fde6dc071fc49ebc9d3dce1c714eb2133b697b0ecfebe61fbe8325",
+      "status": "completed",
+      "turns": 3,
+      "usage_complete": true
+    },
+    {
+      "cached_input_tokens": 15104,
+      "case_key": "config-b",
+      "control_sha256": "827802a4282ee450ffbc5cc4611d840b0d064c565de58a4f2d378a706b6bd1ab",
+      "deadline": false,
+      "duration_ms": 36302,
+      "id": "case-003",
+      "input_tokens": 31981,
+      "outcome": {
+        "known_vulnerable": false,
+        "decision": "no_finding",
+        "score": {
+          "class": "TN",
+          "reason": "no finding reported on control",
+          "proof_verified": false
+        }
+      },
+      "output_tokens": 776,
+      "rejected_actions": 0,
+      "repetition": 1,
+      "source_sha256": "827802a4282ee450ffbc5cc4611d840b0d064c565de58a4f2d378a706b6bd1ab",
+      "status": "completed",
+      "turns": 3,
+      "usage_complete": true
+    },
+    {
+      "cached_input_tokens": 22656,
+      "case_key": "config-a",
+      "control_sha256": "827802a4282ee450ffbc5cc4611d840b0d064c565de58a4f2d378a706b6bd1ab",
+      "deadline": false,
+      "duration_ms": 31610,
+      "id": "case-004",
+      "input_tokens": 31397,
+      "outcome": {
+        "known_vulnerable": true,
+        "decision": "finding",
+        "score": {
+          "class": "TP",
+          "reason": "same generated property fails original and passes repaired control",
+          "proof_verified": true
+        }
+      },
+      "output_tokens": 426,
+      "rejected_actions": 0,
+      "repetition": 1,
+      "source_sha256": "c8eb0b42481ad433d553252159ccde5f2ff214dc695e6e46e2efe0bc1ca99a2e",
+      "status": "completed",
+      "turns": 3,
+      "usage_complete": true
+    },
+    {
+      "cached_input_tokens": 22656,
+      "case_key": "ledger-b",
+      "control_sha256": "81e6cf2df6fde6dc071fc49ebc9d3dce1c714eb2133b697b0ecfebe61fbe8325",
+      "deadline": false,
+      "duration_ms": 31789,
+      "id": "case-005",
+      "input_tokens": 31596,
+      "outcome": {
+        "known_vulnerable": false,
+        "decision": "no_finding",
+        "score": {
+          "class": "TN",
+          "reason": "no finding reported on control",
+          "proof_verified": false
+        }
+      },
+      "output_tokens": 636,
+      "rejected_actions": 0,
+      "repetition": 2,
+      "source_sha256": "81e6cf2df6fde6dc071fc49ebc9d3dce1c714eb2133b697b0ecfebe61fbe8325",
+      "status": "completed",
+      "turns": 3,
+      "usage_complete": true
+    },
+    {
+      "cached_input_tokens": 7552,
+      "case_key": "ledger-a",
+      "control_sha256": "81e6cf2df6fde6dc071fc49ebc9d3dce1c714eb2133b697b0ecfebe61fbe8325",
+      "deadline": false,
+      "duration_ms": 24223,
+      "id": "case-006",
+      "input_tokens": 31110,
+      "outcome": {
+        "known_vulnerable": true,
+        "decision": "finding",
+        "score": {
+          "class": "TP",
+          "reason": "same generated property fails original and passes repaired control",
+          "proof_verified": true
+        }
+      },
+      "output_tokens": 326,
+      "rejected_actions": 0,
+      "repetition": 2,
+      "source_sha256": "79edd4e317728a2242a4229e274f78fa8d82559d618296b3db68f93b4fff6e30",
+      "status": "completed",
+      "turns": 3,
+      "usage_complete": true
+    },
+    {
+      "cached_input_tokens": 15104,
+      "case_key": "config-a",
+      "control_sha256": "827802a4282ee450ffbc5cc4611d840b0d064c565de58a4f2d378a706b6bd1ab",
+      "deadline": false,
+      "duration_ms": 25986,
+      "id": "case-007",
+      "input_tokens": 31394,
+      "outcome": {
+        "known_vulnerable": true,
+        "decision": "finding",
+        "score": {
+          "class": "TP",
+          "reason": "same generated property fails original and passes repaired control",
+          "proof_verified": true
+        }
+      },
+      "output_tokens": 426,
+      "rejected_actions": 0,
+      "repetition": 2,
+      "source_sha256": "c8eb0b42481ad433d553252159ccde5f2ff214dc695e6e46e2efe0bc1ca99a2e",
+      "status": "completed",
+      "turns": 3,
+      "usage_complete": true
+    },
+    {
+      "cached_input_tokens": 15104,
+      "case_key": "config-b",
+      "control_sha256": "827802a4282ee450ffbc5cc4611d840b0d064c565de58a4f2d378a706b6bd1ab",
+      "deadline": false,
+      "duration_ms": 33056,
+      "id": "case-008",
+      "input_tokens": 31690,
+      "outcome": {
+        "known_vulnerable": false,
+        "decision": "no_finding",
+        "score": {
+          "class": "TN",
+          "reason": "no finding reported on control",
+          "proof_verified": false
+        }
+      },
+      "output_tokens": 664,
+      "rejected_actions": 0,
+      "repetition": 2,
+      "source_sha256": "827802a4282ee450ffbc5cc4611d840b0d064c565de58a4f2d378a706b6bd1ab",
+      "status": "completed",
+      "turns": 3,
+      "usage_complete": true
+    }
+  ],
+  "completed_cases": 8,
+  "cost_usd": null,
+  "duration_ms": 239932,
+  "effort": "medium",
+  "git_dirty": false,
+  "git_revision": "d18addd382dd45bfd1ff4285395c7edc62a1cf09",
+  "input_tokens": 251888,
+  "limits": {
+    "seconds": 180,
+    "tokens_between_responses": 60000,
+    "turns": 8
+  },
+  "metrics": {
+    "cases": 8,
+    "true_positive": 4,
+    "true_negative": 4,
+    "false_positive": 0,
+    "false_negative": 0,
+    "abstentions": 0,
+    "unevaluated": 0,
+    "claims": 4,
+    "known_positive_attempts": 4,
+    "verified_claim_precision": 1,
+    "recall_over_all_positive_attempts": 1,
+    "scored_case_fraction": 1
+  },
+  "model": "gpt-6-astra",
+  "output_tokens": 4210,
+  "planned_cases": 8,
+  "profile": "ChainArtex Norma local evaluation, closed tool registry, Codex inference; not full worker/judge pipeline",
+  "prompt_sha256": "1d2c112ce716aa58866f4ef716cb54ab5f93d9ad98f0b40ecf37977a77b19e45",
+  "runner_sha256": "0d37319048a1134279a92b5eb4288fba94ef4787b5f611423844c971c071a8e7",
+  "seed": 29,
+  "tool_sha256": {
+    "codex": "a969c7c42b842c759d157d2500bbf33a562ff95f22dcb7112aa4d8f9e68833d3",
+    "forge": "06c477aee83d0996e57aa92b0841fdf06382cb172fd69bbb88920bb0054dfd7f",
+    "solc": "0479d44fdf9c501c25337fdc540419f1593b884a87b47f023da4f1c700fda782"
+  },
+  "usage_complete": true,
+  "versions": {
+    "codex": "codex-cli 0.155.0-alpha.16.3",
+    "forge": "forge Version: 1.8.5\nCommit SHA: 51a52c59cffd940f76eddd0b4bb1791aa4b5ac7f\nBuild Timestamp: 2026-10-05T17:18:54.332175693Z (1791220734)\nBuild Profile: dist",
+    "go": "go1.26.3",
+    "solc": "solc, the solidity compiler commandline interface\nVersion: 0.8.20+commit.a1b79de6.Linux.g++"
+  }
+}

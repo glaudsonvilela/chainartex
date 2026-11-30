@@ -405,65 +405,7 @@ func (e *Engine) runAnchoredWorker(
 	}
 	prompt.WriteString("\nExecute sua investigação cirúrgica (até 12 passos): use read_function / get_contract_hierarchy sem reler arquivos já resumidos acima, valide no Foundry usando os construtores do Harness acima e faça write-back completo no Exploration Graph.")
 
-	client = client.WithoutTools().WithConversation()
-	history := []llm.Message{
-		{Role: "system", Content: artexWorkerSystemPrompt},
-		{Role: "user", Content: prompt.String()},
-	}
-
-	const maxWorkerSteps = 12
-	for stepIdx := 1; stepIdx <= maxWorkerSteps; stepIdx++ {
-		stepsLeft, tokensLeft := guard.WorkerBudgetRemaining()
-		if stepsLeft <= 0 || tokensLeft <= 0 {
-			break
-		}
-
-		// Keep the original history; the client handles context compaction.
-		compressed := append([]llm.Message(nil), history...)
-		if stepIdx == maxWorkerSteps {
-			compressed = append(compressed, llm.Message{
-				Role:    "user",
-				Content: "ÚLTIMO PASSO DESTE WORKER: agora você DEVE concluir obrigatoriamente chamando 'confirm_finding' (com TODOS os campos: title, severity, category, file, line, function, description, impact, remediation), 'discard_hypothesis' (citando a linha exata que protege), ou 'emit_hint' (com title e description).",
-			})
-		}
-
-		resp, err := client.ChatHistory(ctx, compressed)
-		if err != nil {
-			if resp.TokensUsed > 0 {
-				_, sess.TokensUsed, _ = guard.Consume(0, resp.TokensUsed)
-				_ = e.store.UpdateAudit(*sess)
-			}
-			_, _ = e.postChat(sess.ID, "system", workerName, "tool_card", fmt.Sprintf("%s Erro LLM", workerName), err.Error(), nil)
-			break
-		}
-		_, curTokens, okBudget := guard.ConsumeWorkerStep(resp.TokensUsed)
-		sess.TokensUsed = curTokens
-		_ = e.store.UpdateAudit(*sess)
-		if !okBudget {
-			break
-		}
-
-		step, parseErr := parsePlannerStep(resp.Content)
-		if parseErr != nil {
-			history = append(history,
-				llm.Message{Role: "assistant", Content: resp.Content},
-				llm.Message{Role: "user", Content: plannerToolRepairFeedback(parseErr)},
-			)
-			continue
-		}
-		history = append(history, llm.Message{Role: "assistant", Content: resp.Content})
-
-		// Publish worker adversarial reasoning thought live into Auto-Chat
-		if strings.TrimSpace(step.Thought) != "" {
-			_, _ = e.postChat(sess.ID, "assistant", workerName, "text",
-				fmt.Sprintf("%s · %s (Passo %d/%d) — Ação → %s", workerName, resp.ModelUsed, stepIdx, maxWorkerSteps, step.Action),
-				step.Thought,
-				map[string]any{"worker": workerName, "step": stepIdx, "action": step.Action, "provider": resp.ProviderUsed, "model": resp.ModelUsed},
-			)
-		}
-
-		var obs string
-		finishedIntent := false
+	executeStep := func(ctx context.Context, step plannerStep) (obs string, finishedIntent bool) {
 
 		switch strings.ToLower(strings.TrimSpace(step.Action)) {
 		case "read_code":
@@ -795,10 +737,77 @@ func (e *Engine) runAnchoredWorker(
 			obs = "Ação desconhecida: " + step.Action
 		}
 
-		if finishedIntent {
-			break
+		return obs, finishedIntent
+	}
+
+	const maxWorkerSteps = 12
+	if useNormaLocalWorker(*sess, repoDir) {
+		e.runNormaAnchoredWorker(ctx, sess, repoDir, client, guard, workerName, intent, prompt.String(), executeStep)
+	} else {
+		client = client.WithoutTools().WithConversation()
+		history := []llm.Message{
+			{Role: "system", Content: artexWorkerSystemPrompt},
+			{Role: "user", Content: prompt.String()},
 		}
-		history = append(history, llm.Message{Role: "user", Content: observationForHistory(repoDir, obs)})
+
+		for stepIdx := 1; stepIdx <= maxWorkerSteps; stepIdx++ {
+			stepsLeft, tokensLeft := guard.WorkerBudgetRemaining()
+			if stepsLeft <= 0 || tokensLeft <= 0 {
+				break
+			}
+
+			// Keep the original history; the client handles context compaction.
+			compressed := append([]llm.Message(nil), history...)
+			if stepIdx == maxWorkerSteps {
+				compressed = append(compressed, llm.Message{
+					Role:    "user",
+					Content: "ÚLTIMO PASSO DESTE WORKER: agora você DEVE concluir obrigatoriamente chamando 'confirm_finding' (com TODOS os campos: title, severity, category, file, line, function, description, impact, remediation), 'discard_hypothesis' (citando a linha exata que protege), ou 'emit_hint' (com title e description).",
+				})
+			}
+
+			resp, err := client.ChatHistory(ctx, compressed)
+			if err != nil {
+				if resp.TokensUsed > 0 {
+					_, sess.TokensUsed, _ = guard.Consume(0, resp.TokensUsed)
+					_ = e.store.UpdateAudit(*sess)
+				}
+				_, _ = e.postChat(sess.ID, "system", workerName, "tool_card", fmt.Sprintf("%s Erro LLM", workerName), err.Error(), nil)
+				break
+			}
+			_, curTokens, okBudget := guard.ConsumeWorkerStep(resp.TokensUsed)
+			sess.TokensUsed = curTokens
+			_ = e.store.UpdateAudit(*sess)
+			if !okBudget {
+				break
+			}
+
+			step, parseErr := parsePlannerStep(resp.Content)
+			if parseErr != nil {
+				history = append(history,
+					llm.Message{Role: "assistant", Content: resp.Content},
+					llm.Message{Role: "user", Content: plannerToolRepairFeedback(parseErr)},
+				)
+				continue
+			}
+			history = append(history, llm.Message{Role: "assistant", Content: resp.Content})
+
+			// Publish worker adversarial reasoning thought live into Auto-Chat
+			if strings.TrimSpace(step.Thought) != "" {
+				_, _ = e.postChat(sess.ID, "assistant", workerName, "text",
+					fmt.Sprintf("%s · %s (Passo %d/%d) — Ação → %s", workerName, resp.ModelUsed, stepIdx, maxWorkerSteps, step.Action),
+					step.Thought,
+					map[string]any{"worker": workerName, "step": stepIdx, "action": step.Action, "provider": resp.ProviderUsed, "model": resp.ModelUsed},
+				)
+			}
+
+			obs, finishedIntent := executeStep(ctx, step)
+
+			if finishedIntent {
+				break
+			}
+			history = append(history, llm.Message{Role: "user", Content: observationForHistory(repoDir, obs)})
+		}
+
 	}
 
 	intentStatus := "confirmed"
