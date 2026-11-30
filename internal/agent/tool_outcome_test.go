@@ -105,3 +105,26 @@ func TestProverSnapshotFailsClosed(t *testing.T) {
 		}
 	}
 }
+
+func TestReadFunctionOutcomeMissingAndInherited(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "Parent.sol"), []byte("pragma solidity ^0.8.20;\ncontract Parent {\n function answer() public pure returns(uint256) { return 42; }\n}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "Child.sol"), []byte("pragma solidity ^0.8.20;\nimport './Parent.sol';\ncontract Child is Parent {}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	files, err := evm.LoadSolidityFiles(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hierarchy := evm.BuildInheritanceGraph(files)
+	e := &Engine{}
+	for _, tc := range []struct{ name, status string }{{"answer", "succeeded"}, {"missing", "failed"}, {"", "rejected"}} {
+		var o toolOutcome
+		e.toolReadFunctionOutcome(plannerStep{Outcome: &o}, root, "Child.sol", tc.name, hierarchy)
+		if o.Status != tc.status {
+			t.Fatalf("%s: %+v", tc.name, o)
+		}
+	}
+}

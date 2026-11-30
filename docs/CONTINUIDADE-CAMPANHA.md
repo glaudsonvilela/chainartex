@@ -515,3 +515,11 @@ Limite: isto não é transação distribuída entre SQLite, arquivos e processo 
 nem garantia universal de exactly-once. Operação incerta exige reconciliação da
 sua evidência; não há confirmação automática de efeitos após crash. Modos externos
 ou contínuos permanecem fora dessa migração. Nenhum chat de usuário foi consultado.
+
+Leitura de funções agora retorna estado tipado (incluindo função ausente e
+resolução de herança) com leitura confinada via os.Root. Extração continua léxica,
+não substitui AST compilada. Finish rejeitado é IsError; sucesso exige verificador.
+Teste opt-in adicional cobre protocolos worker/prover e juiz num caso negativo
+sintético; não gera prova ofensiva nem mede descoberta. Credencial NVIDIA usada
+somente pelo processo isolado de teste na VM. Limite HTTP 429 observado durante
+esta tentativa: não atribuir indisponibilidade do provedor ao contrato analisado.

@@ -136,7 +136,7 @@ func (e *Engine) RunPoCProverWorker(
 				fArg = file
 			}
 			fnArg := strArgAny(step.Args, "function", "fn", "function_name", "method", "name")
-			obs = e.toolReadFunctionWithHierarchy(repoDir, fArg, fnArg, hierarchy)
+			obs = e.toolReadFunctionOutcome(step, repoDir, fArg, fnArg, hierarchy)
 			if !strings.HasPrefix(obs, "Erro") && !strings.HasPrefix(obs, "guard:") {
 				guard.RecordFileRead(fArg)
 			}

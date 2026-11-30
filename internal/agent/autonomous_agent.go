@@ -700,7 +700,7 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 			fnArg := strArgAny(step.Args, "function", "fn", "function_name", "method", "name")
 			curFiles, _ := evm.LoadSolidityFiles(workDir)
 			hierarchy := evm.BuildInheritanceGraph(curFiles)
-			obs = e.toolReadFunctionWithHierarchy(workDir, fileArg, fnArg, hierarchy)
+			obs = e.toolReadFunctionOutcome(step, workDir, fileArg, fnArg, hierarchy)
 			if !strings.HasPrefix(obs, "Erro") && !strings.HasPrefix(obs, "guard:") {
 				guard.RecordFileRead(fileArg)
 			}
@@ -1025,6 +1025,7 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 			_, _ = e.postChat(sess.ID, "tool", "recon", "tool_card", "Structured Evidence Query", truncateText(obs, 1600), nil)
 
 		case "finish":
+			step.outcome("rejected", "completion_not_validated", "Resolve pending work or missing evidence before requesting completion.")
 			if quests, qErr := e.store.ListQuests(sess.ID); qErr != nil {
 				obs = "Não consegui verificar as tarefas pendentes: " + qErr.Error()
 				break
@@ -1081,6 +1082,7 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 			if e.store != nil && activeCheckpointID != "" {
 				_ = e.store.CompleteCheckpoint(activeCheckpointID, "completed", "mission_completed")
 			}
+			step.outcome("succeeded", "completion_validated", "Mission concluded within the recorded evidence limits.")
 			completionStatus = graph.AuditCompleted
 			return obs, true
 
