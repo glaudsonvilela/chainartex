@@ -582,3 +582,34 @@ Fonte em `/opt/chainartex/releases/local-graph-context-35c2a21` e manifesto
 nenhum merge em main. PR #8 empilhado sobre #7. Não houve nova chamada paga de IA:
 esta etapa foi validada com fixtures/provedor simulado. Scheduler por eventos,
 modo contínuo e validação integral de descoberta/prova continuam pendentes.
+
+## Contenção defensiva do executor — 30/11/2026
+
+Branch `fix/sandbox-path-containment`, base `f52399f`, checkout inicialmente
+limpo. Revisados branches, commit e continuidade antes de editar; nenhum chat de
+missão ou banco de produção foi consultado.
+
+- A fronteira de escrita do sandbox rejeita nomes de teste vazios, caminhos,
+  caracteres de controle e componentes maiores que 128 bytes antes de executar
+  ferramentas. O sanitizador do agente deixa de ser a única defesa.
+- As duas rotinas de cópia de fontes usam `os.Root`: links de arquivo para fora
+  do projeto são recusados; arquivos e links internos continuam funcionando.
+- O runner de invariantes usa ambiente mínimo, em vez de herdar todas as
+  variáveis do servidor. Um executável fictício comprova que três variáveis
+  secretas sintéticas não chegam ao subprocesso.
+
+Os testes usam diretórios temporários e um executável fictício, sem contratos
+públicos, modelo pago ou transações. Não medem qualidade de descoberta. A mudança
+não equivale a uma fronteira completa de isolamento: links de diretórios de
+bibliotecas, imports/configuração Foundry e o isolamento do processo precisam de
+avaliação própria; variáveis mínimas como HOME/PATH continuam disponíveis. Não
+se afirma proteção universal contra leitura de arquivos pelo compilador.
+
+Critérios globais de paridade em ARTEX-PARIDADE.md continuam pendentes. Não foi
+ampliada orquestração de exploração nem seleção de contratos externos. Nenhuma
+implantação ou alteração de estado de missão foi realizada nesta etapa.
+
+Validação desta etapa: `go test ./...`, regressões de contenção com `-race`,
+`go vet ./internal/evm`, build e `git diff --check` passaram. Inclui nove nomes
+inválidos, rejeição de link externo nas duas rotinas, preservação de fonte/link
+interno e teste do ambiente real recebido pelo subprocesso fictício.
