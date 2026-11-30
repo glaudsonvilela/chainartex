@@ -242,9 +242,26 @@ depth = 15
 		res.IsolationMode = "sanitized-env+pgid"
 		outStr, err = executeIsolatedCommand(runCtx, sandboxDir, env, forgeBin, forgeArgs)
 	}
+	// Repair only an exact missing-compiler diagnostic, once per invocation.
+	// Download occurs outside the test process; the retry remains offline and isolated.
+	if missing := missingOfflineCompiler.FindStringSubmatch(outStr); err != nil && missing != nil && res.Mode != "anvil_fork" {
+		compiler, repairErr := provisionCompiler(runCtx, missing[1])
+		if repairErr != nil {
+			outStr += "\nPreparação bloqueada: recuperação automática do compilador falhou: " + repairErr.Error()
+		} else {
+			retryArgs := append(append([]string{}, forgeArgs...), "--use", compiler)
+			retryBin, retryFullArgs, retryIsolation := wrapWithOSIsolation(forgeBin, retryArgs, res.Mode)
+			res.IsolationMode = retryIsolation
+			outStr, err = executeIsolatedCommand(runCtx, sandboxDir, env, retryBin, retryFullArgs)
+			if err != nil && strings.HasPrefix(retryIsolation, "unshare") && (strings.Contains(outStr, "unshare:") || strings.Contains(outStr, "Operation not permitted")) {
+				res.IsolationMode = "sanitized-env+pgid"
+				outStr, err = executeIsolatedCommand(runCtx, sandboxDir, env, forgeBin, retryArgs)
+			}
+			outStr += "\nRecuperação automática: solc " + missing[1] + " obtido da distribuição oficial e SHA256 conferido; uma repetição offline."
+		}
+	}
 	res.DurationMs = time.Since(start).Milliseconds()
-	res.Compiled = (!strings.Contains(outStr, "Compiler run failed") && !strings.Contains(outStr, "Error (") && !strings.Contains(outStr, "No files changed, compilation skipped")) || strings.Contains(outStr, "[PASS]") || strings.Contains(outStr, "[FAIL")
-	res.Passed = err == nil && strings.Contains(outStr, "[PASS]")
+	res.Compiled, res.Passed = classifySandboxExecution(outStr, err)
 	res.Output = truncate(outStr, 6000)
 	return res
 }

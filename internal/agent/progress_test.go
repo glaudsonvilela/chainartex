@@ -8,6 +8,7 @@ import (
 func TestProgressDoesNotPromoteToolOutputToProof(t *testing.T) {
 	cases := []struct{ title, body, want string }{
 		{"Foundry compiled=false passed=false", "", "não compilou"},
+		{"Auto-Fuzz compiled=true passed=false", "Error: can't install missing solc 0.8.23 in offline mode", "não chegou a executar"},
 		{"Foundry compiled=true passed=false", "", "não passou"},
 		{"Foundry compiled=true passed=true", "", "ainda é necessário"},
 		{"VERIFIED-POC", "aprovado", "A saída foi registrada"},
