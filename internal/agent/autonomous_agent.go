@@ -283,6 +283,7 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 			continue
 		}
 
+		normalizeCallIDs(&resp)
 		steps, parseErr := parsePlannerStepsFromResponse(resp)
 		if parseErr != nil || len(steps) == 0 {
 			history = append(history,
@@ -296,13 +297,27 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 			b, _ := json.Marshal(steps[0])
 			assistantRecord = string(b)
 		}
-		history = append(history, llm.Message{Role: "assistant", Content: assistantRecord})
+		if len(resp.ToolCalls) == 0 {
+			history = append(history, llm.Message{Role: "assistant", Content: assistantRecord})
+		}
 
 		var turnObservations []string
+		nativeObservations := map[string][]string{}
+		currentCallID := ""
+		addObservation := func(output string) {
+			turnObservations = append(turnObservations, output)
+			if currentCallID != "" {
+				nativeObservations[currentCallID] = append(nativeObservations[currentCallID], output)
+			}
+		}
 		cacheHitInTurn := false
 		activeExperimentInTurn := false
 
 		for stepIdx, step := range steps {
+			currentCallID = step.CallID
+			if ctx.Err() != nil {
+				break
+			}
 			if strings.TrimSpace(step.Thought) != "" {
 				turnLabel := fmt.Sprintf("Turno %d/%d", curTurns, sess.MaxTurns)
 				if huntMode {
@@ -332,7 +347,7 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 				if existingCp, ok, _ := e.store.GetCheckpointByKey(sess.ID, idempKey); ok && existingCp.Status == "completed" && strings.TrimSpace(existingCp.ResultSummary) != "" {
 					cacheHitInTurn = true
 					obs = fmt.Sprintf("[CACHE SQLITE — JÁ EXECUTADO NO TURNO %d (evite repetir chamadas idênticas)]: %s", existingCp.Turn, existingCp.ResultSummary)
-					turnObservations = append(turnObservations, obs)
+					addObservation(obs)
 					continue
 				}
 				if cp, _, err := e.store.BeginCheckpoint(sess.ID, curTurns, action, idempKey, argsHash); err == nil {
@@ -347,7 +362,7 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 				if activeCheckpointID != "" {
 					_ = e.store.CompleteCheckpoint(activeCheckpointID, "completed", truncateText(obs, 600))
 				}
-				turnObservations = append(turnObservations, obs)
+				addObservation(obs)
 				if done {
 					ok, reason := verifyFinishSnapshot(func() (graph.AuditSnapshot, error) { return e.store.GetAuditSnapshot(sess.ID) }, workDir, "Avaliação local encerrada", "", false)
 					if ok {
@@ -355,7 +370,7 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 						completionStatus = graph.AuditCompleted
 						goto complete
 					}
-					turnObservations = append(turnObservations, reason)
+					addObservation(reason)
 				}
 				continue
 			}
@@ -1214,7 +1229,7 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 			case "run_creative_mutator", "run_auto_invariant_campaign", "run_stateful_fuzzer", "test_on_anvil_fork", "test_hypothesis_foundry", "spawn_worker_squad", "confirm_finding", "finish":
 				activeExperimentInTurn = true
 			}
-			turnObservations = append(turnObservations, obs)
+			addObservation(obs)
 		}
 
 		if activeExperimentInTurn {
@@ -1244,7 +1259,16 @@ func (e *Engine) runUnifiedAutonomousAgent(ctx context.Context, sess graph.Audit
 				combinedObs += ledger
 			}
 		}
-		history = append(history, llm.Message{Role: "user", Content: observationForHistory(workDir, combinedObs)})
+		if len(resp.ToolCalls) > 0 {
+			history = append(history, legacyNativeBatch(resp, nativeObservations, workDir)...)
+			// Supplemental orchestration context is separate from tool results.
+			extra := strings.TrimPrefix(combinedObs, strings.Join(turnObservations, "\n\n---\n\n"))
+			if strings.TrimSpace(extra) != "" {
+				history = append(history, llm.Message{Role: "user", Content: extra})
+			}
+		} else {
+			history = append(history, llm.Message{Role: "user", Content: observationForHistory(workDir, combinedObs)})
+		}
 	}
 
 complete:

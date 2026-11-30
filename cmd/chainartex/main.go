@@ -26,6 +26,10 @@ func main() {
 	cmd := os.Args[1]
 
 	switch cmd {
+	case "norma-review":
+		if err := runNormaReview(cfg, os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
 	case "serve":
 		fs := flag.NewFlagSet("serve", flag.ExitOnError)
 		listen := fs.String("listen", cfg.ListenAddr, "HTTP listen address")
@@ -190,6 +194,7 @@ Usage:
   chainartex audit   --target <path> [--name <name>] [--objective "..."] [--out report.md]
   chainartex backup  [--db ./chainartex.db] [--out ./chainartex.backup.db]
   chainartex restore --from ./chainartex.backup.db [--db ./chainartex.db]
+  chainartex norma-review --target <local-directory> [--state <private-directory>] [--resume <session-id>]
   chainartex eval
 
 Environment Variables:

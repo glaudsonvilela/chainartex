@@ -18,6 +18,7 @@ import (
 )
 
 type plannerStep struct {
+	CallID  string         `json:"call_id,omitempty"`
 	Thought string         `json:"thought"`
 	Action  string         `json:"action"`
 	Args    map[string]any `json:"args"`
@@ -689,14 +690,22 @@ func copyDirSandbox(src, dst string) error {
 
 func parsePlannerStepsFromResponse(resp llm.Response) ([]plannerStep, error) {
 	if len(resp.ToolCalls) > 0 {
+		if len(resp.ToolCalls) > 4 {
+			return nil, fmt.Errorf("maximum 4 tool calls per batch; none executed")
+		}
+		seen := map[string]bool{}
 		var steps []plannerStep
 		for idx, tc := range resp.ToolCalls {
 			if len(steps) >= 4 {
 				break
 			}
+			if tc.ID != "" && seen[tc.ID] {
+				return nil, fmt.Errorf("duplicate tool call ID")
+			}
+			seen[tc.ID] = true
 			name := strings.TrimSpace(tc.Name)
 			if name == "" {
-				continue
+				return nil, fmt.Errorf("native tool name missing; none executed")
 			}
 			args := tc.Arguments
 			if strings.TrimSpace(tc.RawArgs) != "" {
@@ -721,6 +730,7 @@ func parsePlannerStepsFromResponse(resp llm.Response) ([]plannerStep, error) {
 				}
 			}
 			steps = append(steps, plannerStep{
+				CallID:  tc.ID,
 				Thought: thought,
 				Action:  name,
 				Args:    args,

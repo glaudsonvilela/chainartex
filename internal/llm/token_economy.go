@@ -57,7 +57,8 @@ func (c *Client) WithConversation() *Client {
 func estimateTokens(messages []Message) int {
 	n := 0
 	for _, m := range messages {
-		n += len(m.Content) + 12
+		encoded, _ := json.Marshal(m)
+		n += len(encoded) + 12
 	}
 	// ARTEX's conservative ~4 bytes/token estimate with a 4/3 safety factor.
 	return (n + 2) / 3
@@ -134,7 +135,7 @@ func (c *Client) prepareHistory(ctx context.Context, original []Message, force b
 		}
 		s.failed = false
 	}
-	end := len(original) - keepRecentMessages
+	end := AtomicHistoryBoundary(original, len(original)-keepRecentMessages)
 	// Keep an action and its observation together at the boundary.
 	if end > 2 && original[end].Role == "user" && strings.HasPrefix(original[end].Content, "OBSERVATION:") && original[end-1].Role == "assistant" {
 		end--

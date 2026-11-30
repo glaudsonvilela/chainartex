@@ -3,7 +3,8 @@ package llm
 import (
 	"encoding/json"
 	"fmt"
-	"math"
+
+	normatool "github.com/Autumn-27/norma/tool"
 )
 
 // ToolSpec defines a provider-native function-calling tool schema.
@@ -145,58 +146,22 @@ func ValidateToolArguments(name string, args map[string]any) error {
 	return nil
 }
 
+// Normalize schemas through JSON because Norma v0.4.13 expects []any for required.
 func validateToolValue(path string, value any, schema map[string]any) error {
-	fail := func() error { return fmt.Errorf("%s: tipo inválido, esperado %s", path, schema["type"]) }
-	switch schema["type"] {
-	case "object":
-		object, ok := value.(map[string]any)
-		if !ok {
-			return fail()
-		}
-		required, _ := schema["required"].([]string)
-		for _, key := range required {
-			if object[key] == nil {
-				return fmt.Errorf("%s.%s: argumento obrigatório ausente", path, key)
-			}
-		}
-		props, _ := schema["properties"].(map[string]any)
-		for key, val := range object {
-			if child, ok := props[key].(map[string]any); ok {
-				if err := validateToolValue(path+"."+key, val, child); err != nil {
-					return err
-				}
-			}
-		}
-	case "array":
-		array, ok := value.([]any)
-		if !ok {
-			return fail()
-		}
-		if child, ok := schema["items"].(map[string]any); ok {
-			for i, val := range array {
-				if err := validateToolValue(fmt.Sprintf("%s[%d]", path, i), val, child); err != nil {
-					return err
-				}
-			}
-		}
-	case "string":
-		if _, ok := value.(string); !ok {
-			return fail()
-		}
-	case "boolean":
-		if _, ok := value.(bool); !ok {
-			return fail()
-		}
-	case "integer":
-		switch n := value.(type) {
-		case int, int64:
-		case float64:
-			if math.IsNaN(n) || math.IsInf(n, 0) || math.Trunc(n) != n {
-				return fail()
-			}
-		default:
-			return fail()
-		}
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	encoded, err := json.Marshal(schema)
+	if err != nil {
+		return err
+	}
+	var normalized map[string]any
+	if err = json.Unmarshal(encoded, &normalized); err != nil {
+		return err
+	}
+	if err = normatool.ValidateInput(normalized, raw); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
 	}
 	return nil
 }

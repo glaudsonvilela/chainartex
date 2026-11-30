@@ -385,3 +385,35 @@ que não corresponde às suas ações. Testes estruturais de 39 schemas, chamada
 inválidas/corrigidas, lote rejeitado antes de executar, cooperação com provedor
 simulado, suíte Go completa e race passaram. Esta revisão ainda não foi implantada:
 usuário pediu comparação minuciosa do núcleo com ARTEX antes de ampliar alterações.
+
+## Integração Norma e integridade de ferramentas — 30/11/2026
+
+Pedido: implementar diferenças do núcleo e incorporar Norma. Branch separada
+`fix/tool-runtime-integrity`, iniciada em `13966d6`, checkout inicialmente limpo.
+Sem subagentes, leitura de chat, auditoria externa, transações ou implantação.
+
+- `8b700df`: histórico nativo conserva IDs e todos os resultados; payloads OpenAI/
+  Anthropic próprios; pares inválidos rejeitados; compactação respeita lotes.
+  Handlers de texto continuam explicitamente indeterminados, sem inventar sucesso.
+- `6cf7db3`: opcode sensível isolado é candidato informativo, não vulnerabilidade
+  confirmada; regressão para DELEGATECALL, SELFDESTRUCT e CALL.
+- Norma v0.4.13 fixada via BaaRai/Norma; Go mínimo 1.26.3. Validação dos schemas
+  nativos passa pela biblioteca, com normalização de `required` para `[]any`.
+- Ciclo real Norma em `internal/normaruntime`, exposto por `norma-review`, com
+  ferramentas somente de leitura de Solidity local, permissões, limites, contexto,
+  compactação e transcrito opcional. Retomada explícita vinculada à raiz original.
+
+Validação: suíte `go test ./...` passou; regressões selecionadas com `-race`
+passaram; pacote Norma repetido com race após vincular raiz da sessão passou;
+build de `cmd/chainartex` passou. Cenário integrado: três chamadas, duas rejeições
+corretas (argumento ausente e saída da raiz), uma leitura válida, três IDs
+preservados; retomada com zero reexecuções de ferramentas. Tudo com fixtures e
+provedor simulado. Nenhuma melhora de descoberta ou compatibilidade real
+MiniMax/NVIDIA foi medida.
+
+Estado: integração inicial funcional, não migração integral. Loops antigos,
+scheduler em ondas, campanhas, Foundry e juiz ainda precisam convergir para o ciclo
+comum após adaptação dos resultados tipados. Não afirmar implementação de todas
+as diferenças nem paridade com ARTEX. Ver `docs/NORMA-INTEGRACAO.md` para uso,
+componentes da biblioteca, limitações e comandos de verificação. VM permanece no
+estado anteriormente implantado; não confundir publicação do código com ativação.

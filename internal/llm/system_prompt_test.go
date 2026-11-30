@@ -20,9 +20,12 @@ func TestSystemPromptInOutgoingRequests(t *testing.T) {
 	for _, provider := range []string{"nvidia", "openai", "anthropic"} {
 		t.Run(provider, func(t *testing.T) {
 			var captured struct {
-				Model    string    `json:"model"`
-				System   string    `json:"system"`
-				Messages []Message `json:"messages"`
+				Model    string `json:"model"`
+				System   string `json:"system"`
+				Messages []struct {
+					Role    string          `json:"role"`
+					Content json.RawMessage `json:"content"`
+				} `json:"messages"`
 			}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if err := json.NewDecoder(r.Body).Decode(&captured); err != nil {
@@ -54,7 +57,9 @@ func TestSystemPromptInOutgoingRequests(t *testing.T) {
 				if len(captured.Messages) != 2 || captured.Messages[0].Role != "system" {
 					t.Fatalf("messages: %+v", captured.Messages)
 				}
-				prompt = captured.Messages[0].Content
+				if err := json.Unmarshal(captured.Messages[0].Content, &prompt); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if prompt != strings.TrimSpace(sherlockSystemPrompt)+"\n\n"+messages[0].Content {
 				t.Fatal("outgoing prompt does not preserve ARTEX and role instructions")

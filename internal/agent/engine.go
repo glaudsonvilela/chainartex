@@ -1072,25 +1072,9 @@ func (e *Engine) runAddressAuditLoop(ctx context.Context, sess graph.AuditSessio
 		_, _ = e.postChat(sess.ID, "tool", "static", "tool_card", "Heimdall-rs Decompiler Output", "```solidity\n"+truncateText(cRep.Bytecode.HeimdallOutput, 2200)+"\n```", nil)
 	}
 	for _, op := range cRep.Bytecode.DangerousOpcodes {
-		sev := "medium"
-		if op == "SELFDESTRUCT" || op == "DELEGATECALL" {
-			sev = "high"
-		}
-		fID := uuid.NewString()
-		_ = e.store.UpsertExplorationNode(graph.ExplorationNode{
-			ID:          fID,
-			AuditID:     sess.ID,
-			ParentID:    rootID,
-			Worker:      "static",
-			Kind:        "finding",
-			Title:       fmt.Sprintf("Dangerous Opcode %s in Unverified Bytecode", op),
-			Description: fmt.Sprintf("O bytecode on-chain em %s contém o opcode %s sem código-fonte verificado no Sourcify.", cRep.Address, op),
-			Status:      "confirmed",
-			Severity:    sev,
-			Category:    "logic",
-			Confidence:  0.85,
-			Remediation: "Auditar o fluxo de controle via Heimdall/disassembly para confirmar proteção de acesso sobre o opcode.",
-		})
+		node := sensitiveOpcodeCandidate(sess.ID, rootID, cRep.Address, op)
+		fID := node.ID
+		_ = e.store.UpsertExplorationNode(node)
 		_ = e.store.UpsertExplorationEdge(graph.ExplorationEdge{ID: uuid.NewString(), AuditID: sess.ID, FromID: rootID, ToID: fID, Relation: "supports"})
 	}
 
