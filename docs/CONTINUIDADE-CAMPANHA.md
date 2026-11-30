@@ -266,8 +266,9 @@ modelo configurado, removendo anúncios fixos de Kimi). Testes Go completos e
 builds Go/Next.js/TypeScript passaram. API saudável, web HTTP 200, SQLite íntegro,
 missão preservada em paused ao concluir a implantação, e zero missões ativas.
 Antes da troca de modelo, a consulta inicial já retornava zero missões; não houve
-remoção pelo script de configuração. Confirmação da exclusão solicitada ao usuário;
-backup anterior contém a missão. Não restaurar sobre uma exclusão intencional.
+remoção pelo script de configuração. O usuário confirmou que excluiu
+a missão pela interface e pediu mantê-la excluída. Backup anterior preservado;
+nenhuma restauração realizada.
 
 O catálogo autenticado NVIDIA retornou `minimaxai/minimax-m3.1-flash`; esse é o
 MiniMax M3.1 disponível no provedor. Configurados modelo principal, modelo dos
