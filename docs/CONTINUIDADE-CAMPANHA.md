@@ -572,3 +572,13 @@ Paginação recupera exatamente JSON com Unicode, evidências e metadados de ati
 teste integrado Norma recupera registro sob demanda. Suíte Go completa, race de
 contexto/storage/Norma/campanha/retomada e vet passaram. Limites e reprodução em
 `docs/CONTEXTO-GRAFO-LOCAL.md`. Nenhum teste foi feito com chat/contrato público.
+
+Implantado `35c2a21` sob a autorização vigente de atualização. Processo ativo com
+SHA256 `d247c460bf9ad7112cf92e40c244cde2f2626a056b509785e815f7bffcfd0186`.
+API e web ativos/HTTP 200; uma missão paused antes/depois, sem retomada automática.
+Backup `/opt/chainartex/backups/local-graph-context-35c2a21-20261130T041644Z`.
+Fonte em `/opt/chainartex/releases/local-graph-context-35c2a21` e manifesto
+`/opt/chainartex/deployed-local-graph-context.json`. Frontend/provedor preservados;
+nenhum merge em main. PR #8 empilhado sobre #7. Não houve nova chamada paga de IA:
+esta etapa foi validada com fixtures/provedor simulado. Scheduler por eventos,
+modo contínuo e validação integral de descoberta/prova continuam pendentes.
