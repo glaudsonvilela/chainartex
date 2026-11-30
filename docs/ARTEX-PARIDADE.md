@@ -19,8 +19,8 @@ seleção por liquidez para exploração, transações reais ou execução de at
 | Demais handlers históricos | Envelope estruturado, mas resultado ainda indeterminado quando não existe sinal instrumental confiável |
 | Journal de chamadas locais | Comum aos três papéis; admissão atômica e persistência de resultado |
 | Recuperação de operação interrompida | Bloqueia repetição da mesma identidade e pausa missão incerta; reconciliação de efeitos não é automática |
-| Contexto ao retomar | Histórico existente e projeção limitada do journal; sem replay de ferramentas |
-| Compactação de contexto | Norma; não equivale ao algoritmo de compactação do grafo frio do ARTEX |
+| Contexto ao retomar | Histórico, journal e projeção limitada do grafo com consulta paginada/revisionada; sem replay de ferramentas |
+| Compactação de contexto | Norma + projeção determinística do grafo local (12.000 bytes), sem apagar evidências; não equivale ao algoritmo cold-graph do ARTEX |
 | Fila cooperativa | Quests persistentes próprias; não equivale ao scheduler do ARTEX acionado por mudanças do grafo |
 | Juiz | Implementação própria, conservadora na ausência de provedor/evidência; não migração integral da arquitetura do ARTEX |
 | Modo contínuo e contratos externos | Caminho legado, não migrado nem ampliado |

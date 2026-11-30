@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 
 	"chainartex/internal/graph"
 	"chainartex/internal/llm"
@@ -95,7 +96,14 @@ func (e *Engine) prepareAutonomousHistory(sess graph.AuditSession, guard *Execut
 	}
 	if sess.CurrentTurn > 0 || sess.TokensUsed > 0 {
 		turnsLeft, tokensLeft := guard.BudgetRemaining()
-		context := "[CONTEXTO SALVO DA MISSÃO]\nUse os fatos, resultados e arquivos existentes como contexto. Não repita tarefas já concluídas. Uma ação interrompida precisa ser conferida antes de ser considerada concluída. As mensagens da conversa abaixo estão em ordem cronológica; atenda ao pedido mais recente.\n" + buildPlannerGraphOverview(saved, nil, turnsLeft, tokensLeft)
+		localProjection := e.localEvaluation == nil && useNormaLocalWorker(sess, workDir)
+		context := "[CONTEXTO SALVO DA MISSÃO]\nUse os fatos, resultados e arquivos existentes como contexto. Não repita tarefas já concluídas. Uma ação interrompida precisa ser conferida antes de ser considerada concluída. As mensagens da conversa abaixo estão em ordem cronológica; atenda ao pedido mais recente.\n"
+		if !localProjection {
+			context += buildPlannerGraphOverview(saved, nil, turnsLeft, tokensLeft)
+		} else {
+			context += fmt.Sprintf("Orçamento restante: %d turnos e %d tokens.\n", turnsLeft, tokensLeft)
+			context += "O grafo local é apresentado em projeção limitada; consulte read_local_graph para recuperar registros completos e respeite os contadores de omissão."
+		}
 		history = append(history, llm.Message{Role: "user", Content: observationForHistory(workDir, context)})
 		if evidence := savedResearchEvidence(saved); evidence != "" {
 			history = append(history, llm.Message{Role: "user", Content: observationForHistory(workDir, evidence)})

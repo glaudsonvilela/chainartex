@@ -557,3 +557,18 @@ prioritária. Não apaga nem reclassifica o grafo. Ciclos são percorridos sem l
 Testes: preservação byte a byte da fonte, dependências, ciclos, omissão explícita,
 revisão estável por ordenação, leitura consistente durante escrita concorrente,
 rejeição de evidência inválida e independência das tabelas de chat.
+
+Integração: `read_local_graph` recupera por páginas índices, registros originais e
+relações dos dois grafos. Revisão SHA256 cobre conteúdo ordenado; página posterior
+exige revisão e recusa mistura de versões. Escopo da missão é fixado pelo host,
+não por argumento do modelo. Resultados são tipados e registrados como leitura.
+O planejador local usa a projeção; histórico/evidências recentes são preservados.
+Não exposto aos fluxos externos/contínuos.
+
+Medição sobre o mesmo grafo sintético de 1.005 registros: resumo anterior 208.504
+bytes, projeção 11.908 bytes, 901 registros omitidos da primeira visão, zero das
+cinco pendências prioritárias omitidas. Não é medição de tokens ou descoberta.
+Paginação recupera exatamente JSON com Unicode, evidências e metadados de ativos;
+teste integrado Norma recupera registro sob demanda. Suíte Go completa, race de
+contexto/storage/Norma/campanha/retomada e vet passaram. Limites e reprodução em
+`docs/CONTEXTO-GRAFO-LOCAL.md`. Nenhum teste foi feito com chat/contrato público.

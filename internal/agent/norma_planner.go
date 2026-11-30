@@ -36,7 +36,7 @@ func plannerNormaSpecs() []llm.ToolSpec {
 			out = append(out, s)
 		}
 	}
-	return out
+	return append(out, localGraphToolSpec())
 }
 
 func (e *Engine) runNormaLocalPlanner(ctx context.Context, sess *graph.AuditSession, root string, client *llm.Client, guard *ExecutionGuard, priorHistory []llm.Message, execute func(context.Context, plannerStep, string) (string, bool)) (normaruntime.Result, error) {
@@ -124,6 +124,9 @@ func (e *Engine) runNormaLocalPlanner(ctx context.Context, sess *graph.AuditSess
 					}
 				}
 				result, finished, err := e.journalLocalTool(ctx, sess, root, attempt, tc.ToolUseID, spec.Name, args, "mission_settled", func(ctx context.Context, step plannerStep) (string, bool) {
+					if step.Action == "read_local_graph" {
+						return e.readLocalGraph(ctx, sess.ID, step), false
+					}
 					return execute(ctx, step, "") // Only the journal owns checkpoint completion.
 				})
 				done = finished
@@ -146,7 +149,11 @@ func (e *Engine) runNormaLocalPlanner(ctx context.Context, sess *graph.AuditSess
 	if journalErr != nil {
 		return normaruntime.Result{}, journalErr
 	}
-	prompt := sess.Objective + "\nLocal source root: " + root + "\n" + e.questBrief(sess.ID) + journalContext
+	graphContext, graphErr := e.localGraphContext(ctx, sess.ID)
+	if graphErr != nil {
+		return normaruntime.Result{}, graphErr
+	}
+	prompt := sess.Objective + "\nLocal source root: " + root + "\n" + e.questBrief(sess.ID) + journalContext + graphContext
 	for i, m := range priorHistory {
 		if i < 2 {
 			continue
