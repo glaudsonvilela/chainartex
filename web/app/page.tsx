@@ -778,7 +778,7 @@ export default function ArtexWeb3Console() {
           <div style={{ display: "flex", alignItems: "center", gap: 6, color: "#e4e4e7", fontWeight: 600, fontSize: 11, marginBottom: 6 }}>
             <Cpu size={13} color="#34d399" />
             <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {cfg?.llm_model || "moonshotai/kimi-k3.1-pro"}
+              {cfg?.llm_model || "Carregando modelo…"}
             </span>
           </div>
           <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
@@ -869,7 +869,7 @@ export default function ArtexWeb3Console() {
                     <div style={{ margin: "auto", maxWidth: 620, padding: 20 }}>
                       <div className="pill pill-green" style={{ marginBottom: 14 }}>
                         <Bot size={12} />
-                        <span>ARTEX DUAL-GRAPH ENGINE • KIMI K3.1 PRO</span>
+                        <span>ARTEX DUAL-GRAPH ENGINE • {cfg?.llm_model || "Carregando modelo…"}</span>
                       </div>
                       <h1 style={{ margin: "0 0 10px 0", fontSize: 24, fontWeight: 700, letterSpacing: "-0.02em" }}>
                         Pesquisa e análise autônoma de protocolos
@@ -1584,7 +1584,7 @@ export default function ArtexWeb3Console() {
                   <div>
                     <div className="muted" style={{ marginBottom: 4 }}>Provider</div>
                     <select value={llmProvider} onChange={(e) => { didChooseLLMProviderRef.current = true; setLlmProvider(e.target.value); setLlmModel(""); }}>
-                      <option value="nvidia">NVIDIA NIM — moonshotai/kimi-k3.1-pro (High / Max)</option>
+                      <option value="nvidia">NVIDIA NIM — modelo configurado no servidor</option>
                       <option value="ollama">Ollama Local (127.0.0.1:11434)</option>
                       <option value="lmstudio">LM Studio Local (127.0.0.1:1234)</option>
                       <option value="openai">OpenAI API</option>
@@ -1594,7 +1594,7 @@ export default function ArtexWeb3Console() {
                   </div>
                   <div>
                     <div className="muted" style={{ marginBottom: 4 }}>Model Override (opcional)</div>
-                    <input value={llmModel} onChange={(e) => setLlmModel(e.target.value)} placeholder={llmProvider === cfg?.llm_provider ? cfg.llm_model : llmProvider === "nvidia" ? "moonshotai/kimi-k3.1-pro" : "Padrão do provedor"} />
+                    <input value={llmModel} onChange={(e) => setLlmModel(e.target.value)} placeholder={llmProvider === cfg?.llm_provider ? cfg.llm_model : "Padrão do provedor"} />
                   </div>
                   <div>
                     <div className="muted" style={{ marginBottom: 4 }}>API Key Override ({cfg?.llm_configured && llmProvider === cfg.llm_provider ? "opcional — credencial configurada no servidor" : "credencial do provedor"})</div>
