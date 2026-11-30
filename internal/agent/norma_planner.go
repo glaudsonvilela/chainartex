@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +13,7 @@ import (
 	"chainartex/internal/normaruntime"
 	"github.com/Autumn-27/norma/permission"
 	"github.com/Autumn-27/norma/tool"
+	"github.com/google/uuid"
 )
 
 var errNormaBudget = errors.New("local budget exhausted")
@@ -41,6 +41,7 @@ func plannerNormaSpecs() []llm.ToolSpec {
 
 func (e *Engine) runNormaLocalPlanner(ctx context.Context, sess *graph.AuditSession, root string, client *llm.Client, guard *ExecutionGuard, priorHistory []llm.Message, execute func(context.Context, plannerStep, string) (string, bool)) (normaruntime.Result, error) {
 	done := false
+	attempt := "planner:" + uuid.NewString()
 	check := func(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -122,24 +123,11 @@ func (e *Engine) runNormaLocalPlanner(ctx context.Context, sess *graph.AuditSess
 						return tool.Result{}, err
 					}
 				}
-				key := "norma:" + tc.ToolUseID
-				if _, exists, err := e.store.GetCheckpointByKey(sess.ID, key); err != nil {
-					return tool.Result{}, err
-				} else if exists {
-					return tool.Errorf("duplicate/interrupted call ID; no automatic replay"), nil
-				}
-				sum := sha256.Sum256(raw)
-				cp, _, err := e.store.BeginCheckpoint(sess.ID, sess.CurrentTurn, spec.Name, key, fmt.Sprintf("%x", sum))
-				if err != nil {
-					return tool.Result{}, err
-				}
-				outcome := toolOutcome{}
-				obs, finished := execute(ctx, plannerStep{Action: spec.Name, Args: args, Outcome: &outcome, CallID: tc.ToolUseID}, cp.ID)
-				if err := e.store.CompleteCheckpoint(cp.ID, "completed", truncateText(obs, 600)); err != nil {
-					return tool.Result{}, err
-				}
+				result, finished, err := e.journalLocalTool(ctx, sess, root, attempt, tc.ToolUseID, spec.Name, args, "mission_settled", func(ctx context.Context, step plannerStep) (string, bool) {
+					return execute(ctx, step, "") // Only the journal owns checkpoint completion.
+				})
 				done = finished
-				return outcome.result(obs, "mission_settled", finished), nil
+				return result, err
 			},
 		}))
 	}
@@ -154,7 +142,11 @@ func (e *Engine) runNormaLocalPlanner(ctx context.Context, sess *graph.AuditSess
 	if e.cfg.WorkspaceDir != "" {
 		stateDir = filepath.Join(e.cfg.WorkspaceDir, ".norma-planner", sess.ID)
 	}
-	prompt := sess.Objective + "\nLocal source root: " + root + "\n" + e.questBrief(sess.ID)
+	journalContext, journalErr := e.localJournalContext(sess.ID)
+	if journalErr != nil {
+		return normaruntime.Result{}, journalErr
+	}
+	prompt := sess.Objective + "\nLocal source root: " + root + "\n" + e.questBrief(sess.ID) + journalContext
 	for i, m := range priorHistory {
 		if i < 2 {
 			continue

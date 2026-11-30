@@ -493,3 +493,49 @@ Frontend e configuração do provedor preservados. Norma continua restrita a mis
 locais com HuntMode=false; missão contínua/externa usa o caminho legado.
 PR #6 empilhado sobre #5. Ainda faltam tipar todos os handlers, reconciliar journals
 após crash e medir workers/prover/juiz completos com MiniMax; não afirmar paridade.
+
+## Registro comum de execução local — 30/11/2026
+
+Branch `fix/norma-local-journal`, baseada em `e2310fa`, inicialmente limpa.
+Planejador, worker e prover Norma passam pelo mesmo registro durável SQLite.
+A admissão é atômica: recusa chamada duplicada e operação mutante com mesmo
+alvo/ação/argumentos canônicos ainda started/interrupted, mesmo com outro ID.
+Resultado estruturado limitado é persistido antes de ser devolvido à sessão.
+Transcrito da Norma não autoriza replay. Finish não aceita operações locais
+pendentes; recuperação após reinício pausa a missão local quando há incerteza.
+Leituras podem ser repetidas com novo ID. Operações desconhecidas são conservadoras.
+
+Teste concorrente: 12 disputas, uma única admissão. Reabertura conserva bloqueio.
+Falha simulada entre efeito e gravação não repete ação, bloqueia finish e pausa
+recuperação. Regressões de campanha, retomada, Norma e journal passaram com race;
+suíte Go completa passou. Contexto da nova sessão recebe projeção limitada dos
+últimos resultados duráveis, identificada como dado e não instrução.
+
+Limite: isto não é transação distribuída entre SQLite, arquivos e processo externo,
+nem garantia universal de exactly-once. Operação incerta exige reconciliação da
+sua evidência; não há confirmação automática de efeitos após crash. Modos externos
+ou contínuos permanecem fora dessa migração. Nenhum chat de usuário foi consultado.
+
+Leitura de funções agora retorna estado tipado (incluindo função ausente e
+resolução de herança) com leitura confinada via os.Root. Extração continua léxica,
+não substitui AST compilada. Finish rejeitado é IsError; sucesso exige verificador.
+Teste opt-in adicional cobre protocolos worker/prover e juiz num caso negativo
+sintético; não gera prova ofensiva nem mede descoberta. Credencial NVIDIA usada
+somente pelo processo isolado de teste na VM. Limite HTTP 429 observado durante
+esta tentativa: não atribuir indisponibilidade do provedor ao contrato analisado.
+
+Teste real de protocolos concluído, apesar de 429 transitório recuperado dentro
+ das tentativas limitadas: MiniMax M3.1 Flash/NVIDIA; worker e prover leram a fonte
+ e encerraram; juiz disponível rejeitou a alegação falsa. 172,362 s, 3.888 tokens
+ dos papéis e 1.570 do juiz (5.458 total). Nenhuma prova executável foi gerada:
+ esse resultado mede protocolo e um caso negativo, não descoberta integral.
+
+Implantado `3207c96` sob a autorização vigente de atualização, com backup
+`/opt/chainartex/backups/norma-local-journal-3207c96-20261130T040304Z`.
+Manifesto `/opt/chainartex/deployed-norma-local-journal.json`; fonte correspondente
+em `/opt/chainartex/releases/norma-local-journal-3207c96`.
+SHA256: `bbb6400ca90aff19fdce275e6d8486c3bce0e64fde72a2a108376b836c1675f4`.
+API saudável, uma missão paused antes/depois, nenhum merge em main.
+PR #7 empilhado sobre #6. Critérios de paridade e lacunas detalhados em
+`docs/ARTEX-PARIDADE.md`: scheduler por eventos, compactação de grafo, modo contínuo
+ e pipeline integral medido não estão concluídos. Não afirmar adaptação completa.

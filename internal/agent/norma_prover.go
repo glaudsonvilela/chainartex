@@ -9,12 +9,14 @@ import (
 	"fmt"
 	"github.com/Autumn-27/norma/permission"
 	"github.com/Autumn-27/norma/tool"
+	"github.com/google/uuid"
 	"path/filepath"
 	"time"
 )
 
 func (e *Engine) runNormaLocalProver(ctx context.Context, sess *graph.AuditSession, root string, client *llm.Client, guard *ExecutionGuard, prompt string, execute func(context.Context, plannerStep) (string, bool)) error {
 	done := false
+	attempt := "prover:" + uuid.NewString()
 	provider := &llm.NormaProvider{Client: client, LegacyActions: true, Finished: func() bool { return done }, Before: func(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -50,7 +52,7 @@ func (e *Engine) runNormaLocalProver(ctx context.Context, sess *graph.AuditSessi
 		_ = json.Unmarshal(b, &schema)
 		registered = append(registered, tool.Build(tool.Spec{Name: spec.Name, Description: spec.Description, Schema: schema, Concurrent: func(json.RawMessage) bool { return false }, Permissions: func(context.Context, json.RawMessage, permission.Context) permission.Decision {
 			return permission.Allowed()
-		}, Run: func(ctx context.Context, raw json.RawMessage, _ *tool.ToolContext) (tool.Result, error) {
+		}, Run: func(ctx context.Context, raw json.RawMessage, tc *tool.ToolContext) (tool.Result, error) {
 			if done || guard.StopRequested() {
 				return tool.Errorf("prover settled or paused; not executed"), nil
 			}
@@ -61,10 +63,9 @@ func (e *Engine) runNormaLocalProver(ctx context.Context, sess *graph.AuditSessi
 			if err := json.Unmarshal(raw, &args); err != nil {
 				return tool.Result{}, err
 			}
-			outcome := toolOutcome{}
-			obs, finished := execute(ctx, plannerStep{Action: spec.Name, Args: args, Outcome: &outcome})
+			result, finished, err := e.journalLocalTool(ctx, sess, root, attempt, tc.ToolUseID, spec.Name, args, "settled", execute)
 			done = finished
-			return outcome.result(obs, "settled", done), nil
+			return result, err
 		}}))
 	}
 	state := ""

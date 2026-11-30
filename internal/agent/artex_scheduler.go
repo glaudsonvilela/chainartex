@@ -436,7 +436,7 @@ func (e *Engine) runAnchoredWorker(
 				fileArg = anchor.FilePath
 			}
 			fnArg := strArgAny(step.Args, "function", "fn", "function_name", "method", "name")
-			obs = e.toolReadFunctionWithHierarchy(repoDir, fileArg, fnArg, hierarchy)
+			obs = e.toolReadFunctionOutcome(step, repoDir, fileArg, fnArg, hierarchy)
 			if !strings.HasPrefix(obs, "Erro") && !strings.HasPrefix(obs, "guard:") {
 				guard.RecordFileRead(fileArg)
 			}

@@ -486,14 +486,49 @@ func readCodeResult(repoDir, relFile string, startLine, endLine int) (string, er
 
 // toolReadFunction jumps directly to a named Solidity function and returns its full body with line numbers.
 func (e *Engine) toolReadFunction(repoDir, relFile, funcName string) string {
-	full, err := ValidateReadPath(repoDir, relFile)
-	if err != nil {
-		return err.Error()
-	}
-	data, err := os.ReadFile(full)
+	text, err := readFunctionResult(repoDir, relFile, funcName)
 	if err != nil {
 		return "Erro ao ler arquivo: " + err.Error()
 	}
+	return text
+}
+
+// Function lookup remains lexical; successful retrieval does not validate Solidity semantics.
+func (e *Engine) toolReadFunctionOutcome(step plannerStep, repoDir, file, name string, hierarchy *evm.ContractHierarchy) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		step.outcome("rejected", "empty_function", "Provide a function name.")
+		return "Erro: nome da função vazio."
+	}
+	body, err := readFunctionResult(repoDir, file, name)
+	if err != nil && hierarchy != nil {
+		resolved, _, inherited, _ := hierarchy.ResolveFunctionLocation(file, name)
+		if resolved != "" && resolved != file {
+			body, err = readFunctionResult(repoDir, resolved, name)
+			if err == nil {
+				body = "// Herança: " + inherited + "\n" + body
+			}
+		}
+	}
+	if err != nil {
+		step.outcome("failed", "function_read_failed", "Check the file and function name; no source excerpt was obtained.")
+		return "Erro ao ler função: " + err.Error()
+	}
+	step.outcome("succeeded", "function_read", "Lexical source excerpt only; compiler evidence is needed for semantic conclusions.")
+	return body
+}
+
+func readFunctionResult(repoDir, relFile, funcName string) (string, error) {
+	root, err := os.OpenRoot(repoDir)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	data, err := root.ReadFile(filepath.Clean(relFile))
+	if err != nil {
+		return "", err
+	}
+
 	lines := strings.Split(string(data), "\n")
 	cleanFn := strings.TrimSuffix(strings.TrimSpace(funcName), "()")
 	needle := "function " + cleanFn
@@ -526,7 +561,7 @@ func (e *Engine) toolReadFunction(repoDir, relFile, funcName string) string {
 		}
 	}
 	if startIdx == -1 {
-		return fmt.Sprintf("Função '%s' não encontrada em %s.", funcName, relFile)
+		return "", fmt.Errorf("Função '%s' não encontrada em %s.", funcName, relFile)
 	}
 	// Walk braces to capture the full function body
 	depth := 0
@@ -556,7 +591,7 @@ func (e *Engine) toolReadFunction(repoDir, relFile, funcName string) string {
 	for i := ctxStart; i <= endIdx; i++ {
 		sb.WriteString(fmt.Sprintf("%4d | %s\n", i+1, lines[i]))
 	}
-	return sb.String()
+	return sb.String(), nil
 }
 
 // toolReadFunctionWithHierarchy reads a function directly from relFile, or automatically walks the Solidity

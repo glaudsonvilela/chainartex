@@ -178,6 +178,20 @@ func (e *Engine) RecoverInterruptedAudits(ctx context.Context) int {
 			e.lifecycleMu.Unlock()
 			continue
 		}
+		if useNormaLocalWorker(sess, sess.TargetPath) {
+			_, markErr := e.store.MarkInterruptedCheckpoints(sess.ID)
+			pending, journalErr := e.unresolvedLocalOperations(sess.ID)
+			if markErr != nil || journalErr != nil || pending > 0 {
+				sess.Status = graph.AuditPaused
+				sess.Summary = "Recuperação local pausada: há operações não reconciliadas ou falha ao ler o registro de execução. Nenhuma ação foi repetida."
+				_ = e.store.UpdateAudit(sess)
+				e.mu.Unlock()
+				e.lifecycleMu.Unlock()
+				recovered++
+				continue
+			}
+		}
+
 		e.activeRuns[sess.ID] = true
 		e.huntModes[sess.ID] = sess.HuntMode
 		e.mu.Unlock()
