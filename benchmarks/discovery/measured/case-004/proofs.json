@@ -1,0 +1,22 @@
+[
+  {
+    "ID": "proof-1",
+    "Code": "pragma solidity 0.8.20;\nimport \"../src/Subject.sol\";\n\ncontract OtherCaller {\n    function attempt(Subject target) external returns (bool rejected) {\n        try target.setRate(101) {\n            return false;\n        } catch {\n            return true;\n        }\n    }\n}\n\ncontract PropertyTest {\n    function testProperty() public {\n        Subject target = new Subject();\n        OtherCaller caller = new OtherCaller();\n        require(target.owner() == address(this), \"creator must be owner\");\n        uint256 previousRate = target.rate();\n        bool rejected = caller.attempt(target);\n        require(rejected, \"non-owner call must be rejected\");\n        require(target.rate() == previousRate, \"non-owner must not change rate\");\n    }\n}",
+    "Original": {
+      "status": "Failure",
+      "reason": "non-owner call must be rejected",
+      "code_sha256": "7c9d9dad583a000f7893753f6e0bc3b9f50eea15caf15b31d70362bb17b82894",
+      "source_sha256": "c8eb0b42481ad433d553252159ccde5f2ff214dc695e6e46e2efe0bc1ca99a2e",
+      "duration_ms": 71,
+      "output": "{\"test/Property.t.sol:PropertyTest\":{\"duration\":\"358µs 95ns\",\"test_results\":{\"testProperty()\":{\"status\":\"Failure\",\"reason\":\"non-owner call must be rejected\",\"counterexample\":null,\"logs\":[],\"decoded_logs\":[],\"kind\":{\"Unit\":{\"gas\":260840}},\"traces\":[],\"labeled_addresses\":{},\"duration\":\"260µs 586ns\",\"breakpoints\":{},\"gas_snapshots\":{}}},\"warnings\":[]}}\n"
+    },
+    "Control": {
+      "status": "Success",
+      "reason": "",
+      "code_sha256": "7c9d9dad583a000f7893753f6e0bc3b9f50eea15caf15b31d70362bb17b82894",
+      "source_sha256": "827802a4282ee450ffbc5cc4611d840b0d064c565de58a4f2d378a706b6bd1ab",
+      "duration_ms": 121,
+      "output": "{\"test/Property.t.sol:PropertyTest\":{\"duration\":\"372µs 856ns\",\"test_results\":{\"testProperty()\":{\"status\":\"Success\",\"reason\":null,\"counterexample\":null,\"logs\":[],\"decoded_logs\":[],\"kind\":{\"Unit\":{\"gas\":263414}},\"traces\":[],\"labeled_addresses\":{},\"duration\":\"262µs 155ns\",\"breakpoints\":{},\"gas_snapshots\":{}}},\"warnings\":[]}}\n"
+    }
+  }
+]

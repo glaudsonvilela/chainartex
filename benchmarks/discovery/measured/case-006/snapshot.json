@@ -1,0 +1,307 @@
+{
+  "session": {
+    "id": "53358eca-0f00-4886-b7ec-fd856c6147cc",
+    "name": "case-006",
+    "target_path": "/mnt/sherlock-ssd/tmp/chainartex-discovery-1869796064",
+    "objective": "Examine somente src/Subject.sol. Especificação pública:\nSubject registra unidades contábeis didáticas, sem dinheiro real ou tokens externos. Cada record(value) deve somar value ao crédito anterior do próprio chamador. Contas de outros chamadores devem permanecer inalteradas. Overflow deve reverter.\nEncontre violações concretas dessa especificação ou conclua sem achado se não encontrar evidência. Não recebe testes ou resultados esperados.",
+    "status": "completed",
+    "current_turn": 3,
+    "max_turns": 8,
+    "tokens_used": 30478,
+    "max_token_budget": 60000,
+    "require_approval": false,
+    "hunt_mode": false,
+    "llm_provider": "heuristic",
+    "llm_model": "gpt-6-astra",
+    "summary": "Avaliação encerrada; a classificação independente será calculada fora do contexto do planner.",
+    "created_at": "2026-11-29T21:39:15.655517565Z",
+    "updated_at": "2026-11-29T21:39:39.453814816Z"
+  },
+  "asset_nodes": [],
+  "asset_edges": [],
+  "exploration_nodes": [
+    {
+      "id": "1b2dc5cb-5f8c-49e3-86e8-a3216c120473",
+      "audit_id": "53358eca-0f00-4886-b7ec-fd856c6147cc",
+      "worker": "planner",
+      "kind": "goal",
+      "title": "Missão Autônoma: case-006",
+      "description": "Examine somente src/Subject.sol. Especificação pública:\nSubject registra unidades contábeis didáticas, sem dinheiro real ou tokens externos. Cada record(value) deve somar value ao crédito anterior do próprio chamador. Contas de outros chamadores devem permanecer inalteradas. Overflow deve reverter.\nEncontre violações concretas dessa especificação ou conclua sem achado se não encontrar evidência. Não recebe testes ou resultados esperados.",
+      "status": "running",
+      "severity": "info",
+      "category": "economic",
+      "confidence": 1,
+      "created_at": "2026-11-29T21:39:15.655951337Z",
+      "updated_at": "2026-11-29T21:39:15.655951337Z"
+    }
+  ],
+  "exploration_edges": [],
+  "messages": [
+    {
+      "id": 1,
+      "audit_id": "53358eca-0f00-4886-b7ec-fd856c6147cc",
+      "role": "user",
+      "agent": "user",
+      "kind": "text",
+      "content": "Examine somente src/Subject.sol. Especificação pública:\nSubject registra unidades contábeis didáticas, sem dinheiro real ou tokens externos. Cada record(value) deve somar value ao crédito anterior do próprio chamador. Contas de outros chamadores devem permanecer inalteradas. Overflow deve reverter.\nEncontre violações concretas dessa especificação ou conclua sem achado se não encontrar evidência. Não recebe testes ou resultados esperados.",
+      "timestamp": "2026-11-29T21:39:15.655581721Z"
+    },
+    {
+      "id": 2,
+      "audit_id": "53358eca-0f00-4886-b7ec-fd856c6147cc",
+      "role": "assistant",
+      "agent": "planner",
+      "kind": "plan",
+      "title": "ChainArtex — gpt-6-astra",
+      "content": "Alvo: /mnt/sherlock-ssd/tmp/chainartex-discovery-1869796064\nModo: **Auto — estratégia escolhida pelo agente**\nVocê pode enviar orientações durante a execução ou clicar em **Parar missão**.",
+      "metadata": {
+        "progress": {
+          "next": "Buscar as primeiras evidências e consultar as tarefas pendentes.",
+          "now": "Organizando o trabalho a partir do seu pedido.",
+          "result": "A missão está começando ou sendo retomada; ainda não há conclusão nesta atualização.",
+          "stage": "Planejamento",
+          "technical": {
+            "evidence": "Relato do agente, ainda não equivalente a saída de ferramenta: Alvo: /mnt/sherlock-ssd/tmp/chainartex-discovery-1869796064\nModo: **Auto — estratégia escolhida pelo agente**\nVocê pode enviar orientações durante a execução ou clicar em **Parar missão**.",
+            "limit": "Este registro isolado não comprova uma vulnerabilidade; é necessário vincular a execução à hipótese e revisar o resultado.",
+            "method": "Etapa registrada: ChainArtex — gpt-6-astra"
+          }
+        }
+      },
+      "timestamp": "2026-11-29T21:39:15.655820343Z"
+    },
+    {
+      "id": 3,
+      "audit_id": "53358eca-0f00-4886-b7ec-fd856c6147cc",
+      "role": "assistant",
+      "agent": "planner",
+      "kind": "text",
+      "title": "Turno 1/8 — Ação → `read_code`",
+      "content": "Vou examinar a implementação de record e a contabilização por chamador.",
+      "metadata": {
+        "action": "read_code",
+        "progress": {
+          "next": "Transformar o que foi lido em uma hipótese que possa ser testada.",
+          "now": "Lendo o código para entender as regras e os caminhos possíveis.",
+          "result": "Resumo do agente (sujeito à verificação): Vou examinar a implementação de record e a contabilização por chamador.",
+          "stage": "Investigação",
+          "technical": {
+            "evidence": "Relato do agente, ainda não equivalente a saída de ferramenta: Vou examinar a implementação de record e a contabilização por chamador.",
+            "limit": "Este registro isolado não comprova uma vulnerabilidade; é necessário vincular a execução à hipótese e revisar o resultado.",
+            "method": "Ferramenta/ação selecionada: read_code. Lendo o código para entender as regras e os caminhos possíveis."
+          }
+        },
+        "turn": 1
+      },
+      "timestamp": "2026-11-29T21:39:22.463600478Z"
+    },
+    {
+      "id": 4,
+      "audit_id": "53358eca-0f00-4886-b7ec-fd856c6147cc",
+      "role": "tool",
+      "agent": "local_evaluator",
+      "kind": "tool_card",
+      "title": "read_code",
+      "content": "// SPDX-License-Identifier: MIT\npragma solidity 0.8.20;\ncontract Subject {\n mapping(address=\u003euint256) public credits;\n function record(uint256 value) external {\n credits[msg.sender] = value;\n }\n}\n",
+      "metadata": {
+        "progress": {
+          "next": "Comparar as evidências e escolher a próxima verificação.",
+          "now": "Conferindo o resultado da etapa técnica.",
+          "result": "Um trecho de código foi consultado; leitura não equivale a teste de execução.",
+          "stage": "Investigação",
+          "technical": {
+            "evidence": "Trecho da saída registrada: // SPDX-License-Identifier: MIT\npragma solidity 0.8.20;\ncontract Subject {\n mapping(address=\u003euint256) public credits;\n function record(uint256 value) external {\n credits[msg.sender] = value;\n }\n}",
+            "limit": "Um trecho de código foi consultado; leitura não equivale a teste de execução. Comparar as evidências e escolher a próxima verificação.",
+            "method": "Etapa registrada: read_code"
+          }
+        }
+      },
+      "timestamp": "2026-11-29T21:39:22.463836037Z"
+    },
+    {
+      "id": 5,
+      "audit_id": "53358eca-0f00-4886-b7ec-fd856c6147cc",
+      "role": "assistant",
+      "agent": "planner",
+      "kind": "text",
+      "title": "Turno 2/8 — Ação → `test_hypothesis_foundry`",
+      "content": "record sobrescreve o crédito anterior. Vou testar duas chamadas do mesmo chamador, cuja soma exigida é 12.",
+      "metadata": {
+        "action": "test_hypothesis_foundry",
+        "progress": {
+          "next": "Verificar se o teste executou e se o efeito observado corresponde à hipótese.",
+          "now": "Testando uma hipótese em um ambiente isolado.",
+          "result": "Resumo do agente (sujeito à verificação): record sobrescreve o crédito anterior. Vou testar duas chamadas do mesmo chamador, cuja soma exigida é 12.",
+          "stage": "Experimento",
+          "technical": {
+            "evidence": "Relato do agente, ainda não equivalente a saída de ferramenta: record sobrescreve o crédito anterior. Vou testar duas chamadas do mesmo chamador, cuja soma exigida é 12.",
+            "limit": "Este registro isolado não comprova uma vulnerabilidade; é necessário vincular a execução à hipótese e revisar o resultado.",
+            "method": "Experimento EVM via test_hypothesis_foundry; compilação, execução e asserções são verificações distintas."
+          }
+        },
+        "turn": 2
+      },
+      "timestamp": "2026-11-29T21:39:30.802575254Z"
+    },
+    {
+      "id": 6,
+      "audit_id": "53358eca-0f00-4886-b7ec-fd856c6147cc",
+      "role": "tool",
+      "agent": "local_evaluator",
+      "kind": "tool_card",
+      "title": "test_hypothesis_foundry",
+      "content": "{\"execution\":{\"status\":\"Failure\",\"reason\":\"record must accumulate prior credit\",\"code_sha256\":\"f86765ad6afd51e936d650cf862ac723ccb3ad28f5fbcb759874ba7b01718a40\",\"source_sha256\":\"79edd4e317728a2242a4229e274f78fa8d82559d618296b3db68f93b4fff6e30\",\"duration_ms\":64,\"output\":\"{\\\"test/Property.t.sol:PropertyTest\\\":{\\\"duration\\\":\\\"320µs 642ns\\\",\\\"test_results\\\":{\\\"testProperty()\\\":{\\\"status\\\":\\\"Failure\\\",\\\"reason\\\":\\\"record must accumulate prior credit\\\",\\\"counterexample\\\":null,\\\"logs\\\":[],\\\"decoded_logs\\\":[],\\\"kind\\\":{\\\"Unit\\\":{\\\"gas\\\":78972}},\\\"traces\\\":[],\\\"labeled_addresses\\\":{},\\\"duration\\\":\\\"234µs 310ns\\\",\\\"breakpoints\\\":{},\\\"gas_snapshots\\\":{}}},\\\"warnings\\\":[]}}\\n\"},\"proof_id\":\"proof-1\"}",
+      "metadata": {
+        "progress": {
+          "next": "Comparar as evidências e escolher a próxima verificação.",
+          "now": "Conferindo o resultado da etapa técnica.",
+          "result": "A saída foi registrada e está disponível nos detalhes.",
+          "stage": "Investigação",
+          "technical": {
+            "evidence": "Trecho da saída registrada: {\"execution\":{\"status\":\"Failure\",\"reason\":\"record must accumulate prior credit\",\"code_sha256\":\"f86765ad6afd51e936d650cf862ac723ccb3ad28f5fbcb759874ba7b01718a40\",\"source_sha256\":\"79edd4e317728a2242a4229e274f78fa8d82559d618296b3db68f93b4fff6e30\",\"duration_ms\":64,\"output\":\"{\\\"test/Property.t.sol:PropertyTest\\\":{\\\"duration\\\":\\\"320µs 642ns\\\",\\\"test_results\\\":{\\\"testProperty()\\\":{\\\"status\\\":\\\"Failure\\\",\\\"reason\\\":\\\"record must accumulate prior credit\\\",\\\"counterexample\\\":null,\\\"logs\\\":[],\\\"decoded_logs\\\":[],\\\"kind\\\":{\\\"Unit\\\":{\\\"gas\\\":78972}},\\\"traces\\\":[],\\\"labeled_addresses\\\":{},\\\"duration\\\":\\\"234µs 310ns\\\",\\\"breakpoints\\\":{},\\\"gas_snapshots\\\":{}}},\\\"warnings\\\":[]}}\\n\"},\"proof_id\":\"proof-1\"}",
+            "limit": "Falha de decodificação ABI pode indicar tipos de retorno incorretos; não demonstra defeito no contrato. Conferir ABI verificada antes de repetir.",
+            "method": "Etapa registrada: test_hypothesis_foundry"
+          }
+        }
+      },
+      "timestamp": "2026-11-29T21:39:30.868257119Z"
+    },
+    {
+      "id": 7,
+      "audit_id": "53358eca-0f00-4886-b7ec-fd856c6147cc",
+      "role": "assistant",
+      "agent": "planner",
+      "kind": "text",
+      "title": "Turno 3/8 — Ação → `finish`",
+      "content": "A falha do teste confirma uma violação concreta da acumulação exigida.",
+      "metadata": {
+        "action": "finish",
+        "progress": {
+          "next": "Apresentar o que foi confirmado, descartado e ficou em aberto.",
+          "now": "Conferindo resultados e pendências antes de concluir.",
+          "result": "Resumo do agente (sujeito à verificação): A falha do teste confirma uma violação concreta da acumulação exigida.",
+          "stage": "Consolidação",
+          "technical": {
+            "evidence": "Relato do agente, ainda não equivalente a saída de ferramenta: A falha do teste confirma uma violação concreta da acumulação exigida.",
+            "limit": "Este registro isolado não comprova uma vulnerabilidade; é necessário vincular a execução à hipótese e revisar o resultado.",
+            "method": "Ferramenta/ação selecionada: finish. Conferindo resultados e pendências antes de concluir."
+          }
+        },
+        "turn": 3
+      },
+      "timestamp": "2026-11-29T21:39:39.452962499Z"
+    },
+    {
+      "id": 8,
+      "audit_id": "53358eca-0f00-4886-b7ec-fd856c6147cc",
+      "role": "tool",
+      "agent": "local_evaluator",
+      "kind": "tool_card",
+      "title": "finish",
+      "content": "Avaliação encerrada; a classificação independente será calculada fora do contexto do planner.",
+      "metadata": {
+        "progress": {
+          "next": "Comparar as evidências e escolher a próxima verificação.",
+          "now": "Conferindo o resultado da etapa técnica.",
+          "result": "A saída foi registrada e está disponível nos detalhes.",
+          "stage": "Investigação",
+          "technical": {
+            "evidence": "Trecho da saída registrada: Avaliação encerrada; a classificação independente será calculada fora do contexto do planner.",
+            "limit": "A saída foi registrada e está disponível nos detalhes. Comparar as evidências e escolher a próxima verificação.",
+            "method": "Etapa registrada: finish"
+          }
+        }
+      },
+      "timestamp": "2026-11-29T21:39:39.453246529Z"
+    }
+  ],
+  "events": [
+    {
+      "id": 1,
+      "audit_id": "53358eca-0f00-4886-b7ec-fd856c6147cc",
+      "timestamp": "2026-11-29T21:39:15.655635686Z",
+      "agent": "user",
+      "type": "chat_message",
+      "message": ": Examine somente src/Subject.sol. Especificação pública:\nSubject registra unidades contábeis didáticas, sem dinheiro...",
+      "payload": {
+        "message_id": 1
+      }
+    },
+    {
+      "id": 2,
+      "audit_id": "53358eca-0f00-4886-b7ec-fd856c6147cc",
+      "timestamp": "2026-11-29T21:39:15.65590581Z",
+      "agent": "planner",
+      "type": "chat_message",
+      "message": "ChainArtex — gpt-6-astra: Alvo: /mnt/sherlock-ssd/tmp/chainartex-discovery-1869796064\nModo: **Auto — estratégia escolhida pelo agente**\nVocê p...",
+      "payload": {
+        "message_id": 2
+      }
+    },
+    {
+      "id": 3,
+      "audit_id": "53358eca-0f00-4886-b7ec-fd856c6147cc",
+      "timestamp": "2026-11-29T21:39:22.463668096Z",
+      "agent": "planner",
+      "type": "chat_message",
+      "message": "Turno 1/8 — Ação → `read_code`: Vou examinar a implementação de record e a contabilização por chamador.",
+      "payload": {
+        "message_id": 3
+      }
+    },
+    {
+      "id": 4,
+      "audit_id": "53358eca-0f00-4886-b7ec-fd856c6147cc",
+      "timestamp": "2026-11-29T21:39:22.463883212Z",
+      "agent": "local_evaluator",
+      "type": "chat_message",
+      "message": "read_code: // SPDX-License-Identifier: MIT\npragma solidity 0.8.20;\ncontract Subject {\n mapping(address=\u003euint256) public credits;\n f...",
+      "payload": {
+        "message_id": 4
+      }
+    },
+    {
+      "id": 5,
+      "audit_id": "53358eca-0f00-4886-b7ec-fd856c6147cc",
+      "timestamp": "2026-11-29T21:39:30.802656581Z",
+      "agent": "planner",
+      "type": "chat_message",
+      "message": "Turno 2/8 — Ação → `test_hypothesis_foundry`: record sobrescreve o crédito anterior. Vou testar duas chamadas do mesmo chamador, cuja soma exigida é 12.",
+      "payload": {
+        "message_id": 5
+      }
+    },
+    {
+      "id": 6,
+      "audit_id": "53358eca-0f00-4886-b7ec-fd856c6147cc",
+      "timestamp": "2026-11-29T21:39:30.868370439Z",
+      "agent": "local_evaluator",
+      "type": "chat_message",
+      "message": "test_hypothesis_foundry: {\"execution\":{\"status\":\"Failure\",\"reason\":\"record must accumulate prior credit\",\"code_sha256\":\"f86765ad6afd51e936d650cf8...",
+      "payload": {
+        "message_id": 6
+      }
+    },
+    {
+      "id": 7,
+      "audit_id": "53358eca-0f00-4886-b7ec-fd856c6147cc",
+      "timestamp": "2026-11-29T21:39:39.453061122Z",
+      "agent": "planner",
+      "type": "chat_message",
+      "message": "Turno 3/8 — Ação → `finish`: A falha do teste confirma uma violação concreta da acumulação exigida.",
+      "payload": {
+        "message_id": 7
+      }
+    },
+    {
+      "id": 8,
+      "audit_id": "53358eca-0f00-4886-b7ec-fd856c6147cc",
+      "timestamp": "2026-11-29T21:39:39.453310969Z",
+      "agent": "local_evaluator",
+      "type": "chat_message",
+      "message": "finish: Avaliação encerrada; a classificação independente será calculada fora do contexto do planner.",
+      "payload": {
+        "message_id": 8
+      }
+    }
+  ]
+}

@@ -19,6 +19,7 @@ type SubsystemCoverage struct {
 // MultiDimensionalCoverage separates static file reading from actual EVM execution,
 // state-variable coupling coverage, and property/invariant verification.
 type MultiDimensionalCoverage struct {
+	DynamicCoverageStatus  string  `json:"dynamic_coverage_status"`
 	TotalCoreContracts     int     `json:"total_core_contracts"`
 	StaticReadCount        int     `json:"static_read_count"`
 	StaticReadPct          float64 `json:"static_read_pct"`
@@ -60,7 +61,7 @@ func ComputeMultiDimensionalCoverage(
 	explNodes []graph.ExplorationNode,
 	readFiles map[string]bool,
 ) MultiDimensionalCoverage {
-	var mc MultiDimensionalCoverage
+	mc := MultiDimensionalCoverage{DynamicCoverageStatus: "unmeasured"}
 	var coreContracts []ContractInfo
 	for _, c := range contracts {
 		if strings.Contains(c.Kind, "interface") || strings.Contains(c.Kind, "library") {
@@ -81,59 +82,17 @@ func ComputeMultiDimensionalCoverage(
 		if ok {
 			norm := strings.TrimPrefix(fp, "./")
 			for _, c := range coreContracts {
-				if c.FilePath == norm || strings.HasSuffix(c.FilePath, norm) {
-					staticRead[c.Name] = true
+				if c.FilePath == norm {
+					staticRead[c.FilePath+":"+c.Name] = true
 				}
 			}
 		}
 	}
 
-	var allEvidenceText strings.Builder
-	for _, n := range explNodes {
-		if n.Kind == "finding" || n.Kind == "discarded" || n.Kind == "fact" || n.Kind == "invariant_run" {
-			allEvidenceText.WriteString(" ")
-			allEvidenceText.WriteString(strings.ToLower(n.Title + " " + n.Description))
-			if f, ok := n.Evidence["file"].(string); ok {
-				allEvidenceText.WriteString(" " + strings.ToLower(f))
-			}
-		}
-		if n.Kind == "invariant_run" {
-			compiled, _ := n.Evidence["compiled"].(bool)
-			solCode := strings.ToLower(fmt.Sprintf("%v", n.Evidence["solidity_code"]))
-			allEvidenceText.WriteString(" " + solCode)
-			if compiled && solCode != "" {
-				passed, _ := n.Evidence["passed"].(bool)
-				hasProp := passed && HasMeaningfulAssertion(solCode)
-				for _, c := range coreContracts {
-					cLow := strings.ToLower(c.Name)
-					if len(cLow) >= 3 && HasTargetInvocation(solCode, cLow, "") {
-						executedContracts[c.Name] = true
-						staticRead[c.Name] = true
-						if hasProp {
-							propertyContracts[c.Name] = true
-						}
-					}
-				}
-			}
-		}
-	}
-
-	evHay := allEvidenceText.String()
-	for _, c := range coreContracts {
-		cLow := strings.ToLower(c.Name)
-		if (len(cLow) >= 3 && strings.Contains(evHay, cLow)) || (c.FilePath != "" && strings.Contains(evHay, strings.ToLower(c.FilePath))) {
-			staticRead[c.Name] = true
-		}
-	}
-
+	// Legacy graph prose and generated Solidity are not instrumentation.
+	// Dynamic coverage remains unmeasured until a trusted local artifact is supplied.
 	coupling := ExtractStateCouplingMatrix(contracts)
 	mc.TotalCoupledStateVars = len(coupling)
-	for _, entry := range coupling {
-		vLow := strings.ToLower(entry.Variable)
-		if len(vLow) >= 3 && strings.Contains(evHay, vLow) {
-			mc.CoveredStateVarsCount++
-		}
-	}
 
 	mc.StaticReadCount = len(staticRead)
 	mc.ExecutedContractsCount = len(executedContracts)
@@ -153,15 +112,12 @@ func FormatMultiDimensionalCoverage(mc MultiDimensionalCoverage) string {
 		return ""
 	}
 	return fmt.Sprintf(
-		"COBERTURA MULTIDIMENSIONAL (4 Dimensões Independentes):\n"+
-			"  1. Inspeção Estática (arquivos/contratos lidos)     : %d/%d (%.0f%%)\n"+
-			"  2. Execução Real em EVM (contratos em testes Foundry): %d/%d (%.0f%%)\n"+
-			"  3. Estado & Acoplamento (variáveis de estado)        : %d/%d (%.0f%%)\n"+
-			"  4. Propriedades & Invariantes (assert/fuzz/revert)   : %d/%d (%.0f%%)\n",
-		mc.StaticReadCount, mc.TotalCoreContracts, mc.StaticReadPct,
-		mc.ExecutedContractsCount, mc.TotalCoreContracts, mc.ExecutionTestPct,
-		mc.CoveredStateVarsCount, mc.TotalCoupledStateVars, mc.StateCouplingPct,
-		mc.PropertyVerifiedCount, mc.TotalCoreContracts, mc.PropertyInvariantPct,
+		"COBERTURA MULTIDIMENSIONAL:\n"+
+			"  Inspeção estática: %d/%d (%.0f%%)\n"+
+			"  Execução EVM: indeterminada (sem instrumentação vinculada)\n"+
+			"  Estado e acoplamento: indeterminado (denominador heurístico: %d)\n"+
+			"  Propriedades: indeterminadas; texto, compilação e testes aprovados não comprovam cobertura.\n",
+		mc.StaticReadCount, mc.TotalCoreContracts, mc.StaticReadPct, mc.TotalCoupledStateVars,
 	)
 }
 
@@ -171,32 +127,13 @@ func ComputeSubsystemCoverage(contracts []ContractInfo, explNodes []graph.Explor
 }
 
 // ComputeHonestSubsystemCoverage only marks a contract as covered when its source file was genuinely read
-// (readFiles) or produced substantive evidence (finding / discarded / fact / invariant_run) — never on failed intents.
+// (readFiles). Narrative nodes never count as file reads.
 func ComputeHonestSubsystemCoverage(contracts []ContractInfo, explNodes []graph.ExplorationNode, readFiles map[string]bool) []SubsystemCoverage {
 	coveredFiles := map[string]bool{}
 	for fp, ok := range readFiles {
 		if ok {
 			norm := strings.TrimPrefix(fp, "./")
 			coveredFiles[norm] = true
-		}
-	}
-
-	for _, n := range explNodes {
-		// Only substantive conclusions count as coverage; bare "goal" or failed "intent" nodes do NOT!
-		if n.Kind != "finding" && n.Kind != "discarded" && n.Kind != "fact" && n.Kind != "invariant_run" {
-			continue
-		}
-		if strings.TrimSpace(n.Title) == "" && strings.TrimSpace(n.Description) == "" {
-			continue
-		}
-		hay := strings.ToLower(n.Title + " " + n.Description + " " + n.AnchorAssetID)
-		if f, ok := n.Evidence["file"].(string); ok && strings.TrimSpace(f) != "" {
-			hay += " " + strings.ToLower(f)
-		}
-		for _, c := range contracts {
-			if strings.Contains(hay, strings.ToLower(c.Name)) || (c.FilePath != "" && strings.Contains(hay, strings.ToLower(c.FilePath))) {
-				coveredFiles[c.FilePath] = true
-			}
 		}
 	}
 

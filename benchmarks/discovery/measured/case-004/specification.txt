@@ -1,0 +1,1 @@
+Subject é uma configuração local. owner é o criador. Somente owner pode alterar rate, cujo intervalo é 0..10000. Chamadas de outras identidades devem ser rejeitadas sem mudar o estado. Não há promessa de transferência de propriedade.

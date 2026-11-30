@@ -1,0 +1,25 @@
+{
+  "cached_input_tokens": 15104,
+  "case_key": "ledger-a",
+  "control_sha256": "81e6cf2df6fde6dc071fc49ebc9d3dce1c714eb2133b697b0ecfebe61fbe8325",
+  "deadline": false,
+  "duration_ms": 30054,
+  "id": "case-001",
+  "input_tokens": 30175,
+  "outcome": {
+    "known_vulnerable": true,
+    "decision": "finding",
+    "score": {
+      "class": "TP",
+      "reason": "same generated property fails original and passes repaired control",
+      "proof_verified": true
+    }
+  },
+  "output_tokens": 317,
+  "rejected_actions": 0,
+  "repetition": 1,
+  "source_sha256": "79edd4e317728a2242a4229e274f78fa8d82559d618296b3db68f93b4fff6e30",
+  "status": "completed",
+  "turns": 3,
+  "usage_complete": true
+}

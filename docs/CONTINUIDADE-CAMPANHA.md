@@ -173,3 +173,124 @@ Adicionados `CHAINARTEX_REASONING_BUDGET` e `CHAINARTEX_DISABLE_MODEL_FALLBACK`;
 Validação: suíte `go test ./...`, build e testes de corrida do roteamento passaram. Regressões verificam ausência de fallbacks, orçamento separado e respeito a modelos explícitos/provedores diferentes. Uma chamada neutra de conectividade ao Lightning com a credencial principal respondeu em 0,64 s; não é benchmark de auditoria. Não foi iniciada auditoria externa para validar a mudança.
 
 Implantado `6d9e322`; backup `/opt/chainartex/backups/primary-lightning-20261128T214614Z`, registro `/opt/chainartex/deployed-primary-lightning.json`. SHA-256 local/remoto: `8a82eee170cd91a72e6b1063d51b3ec3efa7dc898a50308f148e83bab740950c`. Atualizado o modelo persistido da missão `567e3581-3263-46e4-a595-5fa5330909f1`. API/web ativos; health `ok`, uma missão retomada, principal Lightning e fallback de modelos desativado. Atividade confirmou nova chamada ao Lightning e nenhuma chamada Kimi após reinício. Missões antigas não ativas com modelo explícito não foram alteradas.
+
+## Continuidade defensiva local — 29/11/2026
+
+Nova autorização: somente melhorias incrementais e validação local, sem implantação,
+merge, auditorias externas ou transações reais. Este escopo substitui autorizações
+históricas de implantação acima. Base remota conferida: `5c4ab29`; somente `main`
+existia no remoto. Checkout principal local limpo e preservado; trabalho em clone
+separado, branch `fix/local-evidence-integrity`.
+
+Etapa P0.1: fechamento agora exige carregar o snapshot antes de verificar conclusão.
+A barreira foi separada da interpretação de evidências e cobre falha de armazenamento
+em modo normal e hunt. Testes focados e suítes agent/evm/api passaram. Nenhuma VM
+foi acessada. Próximo: integridade do radar, cobertura e benchmark local.
+
+Etapa P0.2: radar separado de auditorias. A rota antiga de abertura responde 410;
+a atualização periódica apenas consulta mercado. Nenhuma seleção por risco ou
+classificação de liquidez falsa está ligada ao fluxo. USD do provedor permanece
+reportado; saldos brutos têm bloco, horário e status individual. Falha parcial,
+retorno vazio/malformado e pools não suportadas são indeterminados. Preços fixos
+e multiplicadores de saldo foram removidos. Interface expõe a distinção.
+Regressões evm/api passaram com RPC simulado, sem chamadas externas.
+
+Etapa P0.3: cobertura deixou de aceitar títulos, descrições, nomes em código gerado,
+compilação ou mensagens do terminal como execução. Caminhos de leitura são exatos;
+contratos homônimos em arquivos diferentes não colapsam. Dimensões dinâmicas sem
+instrumentação ficam explicitamente `unmeasured`, inclusive no texto exibido.
+Duas expectativas antigas que creditavam texto foram atualizadas; regressões
+adversariais novas e `go test ./...` passaram. O benchmark seguinte interpreta LCOV
+produzido localmente, sem inserir crédito artificial nas missões existentes.
+
+Etapa local.4: benchmark e modelo de compilador separados da orquestração.
+Reprodução, versões, hashes, resultados e limites em `benchmarks/local/README.md`.
+Três execuções isoladas: 2 TP / 2 TN / 0 FP / 0 FN; LCOV 6/9 linhas; 191, 457 e
+561 ms. Compilador/LCOV idênticos nas três. Não é benchmark de descoberta por IA
+nem comparação executada com ARTEX. Semantics local preserva AST, referências,
+herança, assinaturas sobrecarregadas e layout de armazenamento; não substitui
+integralmente o analisador heurístico das missões.
+
+Revisão final: preservados relatos por fonte/pool, sem escolher automaticamente o
+maior USD. Retornos não finitos/negativos do provedor não entram como valores
+válidos. Testes locais de proveniência passaram. Suíte Go completa, regressões com
+`-race`, build Go e build Next.js/TypeScript passaram. Nenhum teste consultou
+contratos públicos para auditoria; o radar foi validado com respostas simuladas.
+Checkout original continua limpo em `5c4ab29`; nenhuma implantação ou merge feito.
+A cobertura dinâmica das missões permanece indeterminada até existir integração
+instrumental confiável; somente o benchmark local fornece LCOV nesta etapa.
+
+Entrega publicada na branch `fix/local-evidence-integrity`, PR de revisão em
+https://github.com/glaudsonvilela/chainartex/pull/1 (draft). Última suíte completa e
+regressão de concorrência do radar passaram após o ajuste de proveniência.
+Próxima retomada: revisar o PR e seus limites; implantação e merge dependem de nova
+autorização específica. Não retomar os procedimentos históricos de VM acima.
+
+## Benchmark de descoberta pelo planner — 29/11/2026, em andamento
+
+Autorizado prosseguir após leitura integral da conversa de estudo. Usuário escolheu
+usar o Codex autenticado, sem consultar VM ou extrair credenciais. Perfil de teste
+usa o loop unificado real do ChainArtex, com inferência via Codex CLI e fronteira
+de ferramentas fechada. Não representa ainda o conjunto completo de workers,
+memória entre missões e juiz de produção.
+
+Quatro fixtures locais com identidades neutras, gabarito fora do contexto, banco
+novo por caso, limites de turnos/tokens/prazo. O agente escreve seu próprio teste;
+o avaliador executa a mesma propriedade no original e no controle corrigido.
+Somente falha original + sucesso no controle pode comprovar descoberta positiva.
+Execuções geradas ficam em namespaces isolados de rede, processos e arquivos.
+Falhas de infraestrutura e abstenções são separadas de contratos negativos.
+
+Regressão adicional do executor: um teste Solidity malformado inicialmente era
+classificado como falha de infraestrutura, o que impediria pontuar uma correção
+posterior do agente. Agora permanece `Invalid` e pode ser corrigido no turno
+seguinte. A regressão foi reproduzida e passou após a correção. Isso não transforma
+compilação em prova; continuam obrigatórias execuções original/controle distintas.
+
+Etapa concluída: duas repetições formais em b52afa7, 8/8 tentativas, 4 TP e 4 TN,
+zero FP/FN/abstenções/não avaliados; 254,428 s. Evidências e limites em
+`benchmarks/discovery/RESULTADOS.md`. Testes Go completos, regressões com race,
+vet do benchmark e build do backend aprovados após a correção de compilação.
+A medição não inclui workers/juiz de produção e não compara desempenho ao ARTEX.
+Continua proibido retomar VM, merge ou auditorias externas sem nova autorização.
+
+## Atualização autorizada da instalação e modelo — 29/11/2026
+
+O usuário autorizou explicitamente atualizar a interface existente para a versão
+da branch revisada e, em seguida, substituir a IA por MiniMax M3.1. Essa autorização
+substitui a restrição anterior de não implantar nesta etapa; não autoriza merge ou
+retomada de auditorias externas.
+
+Implantado backend/source c5ce030 e frontend d0bdeef (rótulos passam a mostrar o
+modelo configurado, removendo anúncios fixos de Kimi). Testes Go completos e
+builds Go/Next.js/TypeScript passaram. API saudável, web HTTP 200, SQLite íntegro,
+missão preservada em paused ao concluir a implantação, e zero missões ativas.
+Antes da troca de modelo, a consulta inicial já retornava zero missões; não houve
+remoção pelo script de configuração. O usuário confirmou que excluiu
+a missão pela interface e pediu mantê-la excluída. Backup anterior preservado;
+nenhuma restauração realizada.
+
+O catálogo autenticado NVIDIA retornou `minimaxai/minimax-m3.1-flash`; esse é o
+MiniMax M3.1 disponível no provedor. Configurados modelo principal, modelo dos
+trabalhadores/planejador rápido. Não havia missão persistida nessa etapa. Credenciais
+existentes preservadas. Fallback de modelos permanece desativado. Budgets exclusivos
+do Nemotron zerados; o cliente não envia esse parâmetro ao MiniMax.
+
+Smoke test apenas com mensagem curta: principal respondeu OK; trabalhadores tiveram
+um timeout na primeira tentativa e responderam OK na repetição em streaming. Não
+foi feita auditoria para testar. Isso não é benchmark de qualidade ou latência do
+MiniMax; os resultados de descoberta anteriores continuam sendo do Codex.
+
+Backup da aplicação/configuração e snapshot SQLite:
+`/opt/chainartex/backups/defensive-c5ce030-20261130T013324Z`.
+SHA256 backend: `4bd6f6fc049a7a01342434ce309c6f32ea3691609070a65fa5334604fca6c55b`.
+Backup anterior à troca de modelo: `/opt/chainartex/backups/minimax-m31-20261130T013732Z`.
+Backup do frontend: `/opt/chainartex/backups/ui-d0bdeef`.
+Manifestos na VM: `deployed-defensive.json`, `deployed-minimax.json` e
+`deployed-ui-model-label.json`. Os manifestos antigos são histórico.
+
+Para reverter, conferir e parar missões/serviços primeiro, preservar o estado
+corrente e restaurar arquivos da aplicação e ambiente dos backups apropriados.
+Não restaurar automaticamente SQLite antigo. Para desfazer só o modelo, restaurar
+o ambiente anterior e o campo llm_model da missão conforme snapshot, mantendo os
+demais dados. Nenhuma alteração em main ou merge foi feita.

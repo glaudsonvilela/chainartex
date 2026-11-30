@@ -1,0 +1,15 @@
+[
+  {
+    "ID": "proof-1",
+    "Code": "pragma solidity 0.8.20;\nimport \"../src/Subject.sol\";\n\ncontract Caller {\n    function record(Subject subject, uint256 value) external {\n        subject.record(value);\n    }\n}\n\ncontract PropertyTest {\n    function testProperty() public {\n        Subject subject = new Subject();\n        Caller alice = new Caller();\n        Caller bob = new Caller();\n        alice.record(subject, 7);\n        bob.record(subject, 11);\n        alice.record(subject, 5);\n        require(subject.credits(address(alice)) == 12, \"accumulation\");\n        require(subject.credits(address(bob)) == 11, \"isolation\");\n        alice.record(subject, 0);\n        require(subject.credits(address(alice)) == 12, \"zero value\");\n        alice.record(subject, type(uint256).max - 12);\n        require(subject.credits(address(alice)) == type(uint256).max, \"maximum credit\");\n        bool reverted;\n        try alice.record(subject, 1) {\n            reverted = false;\n        } catch {\n            reverted = true;\n        }\n        require(reverted, \"overflow must revert\");\n        require(subject.credits(address(alice)) == type(uint256).max, \"overflow preserves credit\");\n        require(subject.credits(address(bob)) == 11, \"other caller unchanged\");\n    }\n}",
+    "Original": {
+      "status": "Success",
+      "reason": "",
+      "code_sha256": "dfde4c2d9d1e590ecd84f06f9e4c4680015839518488c3fffafd97251dd93312",
+      "source_sha256": "81e6cf2df6fde6dc071fc49ebc9d3dce1c714eb2133b697b0ecfebe61fbe8325",
+      "duration_ms": 79,
+      "output": "{\"test/Property.t.sol:PropertyTest\":{\"duration\":\"629µs 76ns\",\"test_results\":{\"testProperty()\":{\"status\":\"Success\",\"reason\":null,\"counterexample\":null,\"logs\":[],\"decoded_logs\":[],\"kind\":{\"Unit\":{\"gas\":659071}},\"traces\":[],\"labeled_addresses\":{},\"duration\":\"463µs 106ns\",\"breakpoints\":{},\"gas_snapshots\":{}}},\"warnings\":[]}}\n"
+    },
+    "Control": null
+  }
+]

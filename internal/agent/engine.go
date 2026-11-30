@@ -52,8 +52,9 @@ type ChatStartRequest struct {
 }
 
 type Engine struct {
-	cfg   config.Config
-	store *storage.Store
+	localEvaluation *LocalEvaluation
+	cfg             config.Config
+	store           *storage.Store
 
 	mu            sync.RWMutex
 	lifecycleMu   sync.Mutex
@@ -427,6 +428,15 @@ func (e *Engine) resolveTargetSpec(target, chain, rpcURL string) (string, string
 }
 
 func (e *Engine) buildSession(req StartAuditRequest, forceNoApproval bool) (graph.AuditSession, error) {
+	if e.localEvaluation != nil {
+		root, err := filepath.Abs(req.TargetPath)
+		if err != nil || root != e.localEvaluation.Root || req.RPCURL != "" || req.Chain != "" || req.LLMAPIKey != "" || req.LLMBaseURL != "" || (req.HuntMode != nil && *req.HuntMode) {
+			return graph.AuditSession{}, fmt.Errorf("evaluation scope violation")
+		}
+		noHunt := false
+		req.HuntMode = &noHunt
+	}
+
 	spec, defaultName := e.resolveTargetSpec(req.TargetPath, req.Chain, req.RPCURL)
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
@@ -841,7 +851,7 @@ func (e *Engine) runClosedLoop(ctx context.Context, sess graph.AuditSession) {
 	// When an LLM is enabled (e.g., NVIDIA Kimi K3.1 Pro, Ollama, OpenAI, Anthropic),
 	// give the Unified Autonomous Agent full control over on-chain inspection, GitHub search/clone,
 	// Heimdall decompilation, code reading, Slither, and Foundry proofs — regardless of target type!
-	if llmClient := e.clientForSession(sess); llmClient.Enabled() {
+	if llmClient := e.clientForSession(sess); e.localEvaluation != nil || llmClient.Enabled() {
 		e.runUnifiedAutonomousAgent(runCtx, sess, llmClient)
 		return
 	}
