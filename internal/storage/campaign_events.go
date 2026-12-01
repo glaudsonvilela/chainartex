@@ -24,3 +24,21 @@ func (s *Store) ListQuestEvents(auditID string, limit int) ([]graph.QuestEvent, 
 	}
 	return events, rows.Err()
 }
+
+// QuestHistoryMetrics uses the full recorded history, not the paginated UI
+// sample. A migration baseline is not counted as an observed lifecycle event.
+func (s *Store) QuestHistoryMetrics(auditID string) (graph.QuestHistoryMetrics, error) {
+	var m graph.QuestHistoryMetrics
+	err := s.db.QueryRow(`SELECT
+		COUNT(*),
+		COALESCE(SUM(CASE WHEN event_kind='created' THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN event_kind='baseline' THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN event_kind='transition' AND previous_status='queued' AND status='investigating' THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN event_kind='transition' AND previous_status='investigating' AND status IN ('evidence_ready','refuted','retryable','handed_off','blocked','deferred') THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN event_kind='transition' AND previous_status='investigating' AND status='queued' THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN event_kind='transition' AND previous_status='investigating' AND status IN ('retryable','blocked','deferred') THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN event_kind='transition' AND previous_status='validated' AND status IN ('evidence_ready','refuted') THEN 1 ELSE 0 END),0)
+		FROM campaign_quest_events WHERE audit_id=?`, auditID).Scan(
+		&m.Events, &m.Created, &m.LegacyBaselines, &m.Claims, &m.Released, &m.Recovered, &m.ReturnedIncomplete, &m.ReviewRevocations)
+	return m, err
+}
