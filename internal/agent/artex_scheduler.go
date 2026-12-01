@@ -334,6 +334,8 @@ type workerRunStats struct {
 	hints           int
 	foundryRuns     int
 	foundryVerified int
+	stepsUsed       int
+	terminalReason  string
 }
 
 func (e *Engine) runAnchoredWorker(
@@ -752,7 +754,7 @@ func (e *Engine) runAnchoredWorker(
 
 	const maxWorkerSteps = 12
 	if useNormaLocalWorker(*sess, repoDir) {
-		e.runNormaAnchoredWorker(ctx, sess, repoDir, client, guard, workerName, intent, prompt.String(), executeStep)
+		st.terminalReason, st.stepsUsed = e.runNormaAnchoredWorker(ctx, sess, repoDir, client, guard, workerName, intent, prompt.String(), executeStep)
 	} else {
 		client = client.WithoutTools().WithConversation()
 		history := []llm.Message{
@@ -760,9 +762,14 @@ func (e *Engine) runAnchoredWorker(
 			{Role: "user", Content: prompt.String()},
 		}
 
+		st.terminalReason = "worker_step_limit"
 		for stepIdx := 1; stepIdx <= maxWorkerSteps; stepIdx++ {
 			stepsLeft, tokensLeft := guard.WorkerBudgetRemaining()
 			if stepsLeft <= 0 || tokensLeft <= 0 {
+				st.terminalReason = "worker_budget_exhausted"
+				if guard.StopRequested() {
+					st.terminalReason = "paused"
+				}
 				break
 			}
 
@@ -775,8 +782,13 @@ func (e *Engine) runAnchoredWorker(
 				})
 			}
 
+			st.stepsUsed++
 			resp, err := client.ChatHistory(ctx, compressed)
 			if err != nil {
+				st.terminalReason = "model_error"
+				if ctx.Err() != nil {
+					st.terminalReason = "context_interrupted"
+				}
 				if resp.TokensUsed > 0 {
 					_, sess.TokensUsed, _ = guard.Consume(0, resp.TokensUsed)
 					_ = e.store.UpdateAudit(*sess)
@@ -788,6 +800,7 @@ func (e *Engine) runAnchoredWorker(
 			sess.TokensUsed = curTokens
 			_ = e.store.UpdateAudit(*sess)
 			if !okBudget {
+				st.terminalReason = "worker_budget_exhausted"
 				break
 			}
 
@@ -813,6 +826,16 @@ func (e *Engine) runAnchoredWorker(
 			obs, finishedIntent := executeStep(ctx, step)
 
 			if finishedIntent {
+				switch {
+				case st.confirmed > 0:
+					st.terminalReason = "candidate_registered"
+				case st.discarded > 0:
+					st.terminalReason = "investigator_discarded"
+				case strings.EqualFold(strings.TrimSpace(step.Action), "done"):
+					st.terminalReason = "done_without_disposition"
+				default:
+					st.terminalReason = "tool_finished"
+				}
 				break
 			}
 			history = append(history, llm.Message{Role: "user", Content: observationForHistory(repoDir, obs)})
@@ -821,15 +844,15 @@ func (e *Engine) runAnchoredWorker(
 	}
 
 	intentStatus := "confirmed"
-	var intentEvidence map[string]any
+	intentEvidence := map[string]any{
+		"steps_used":      st.stepsUsed,
+		"terminal_reason": st.terminalReason,
+		"foundry_runs":    st.foundryRuns,
+	}
 	if st.confirmed == 0 && st.discarded == 0 {
 		intentStatus = "unfinished_needs_reallocation"
-		intentEvidence = map[string]any{
-			"worker_status":   "unfinished_needs_reallocation",
-			"steps_used":      maxWorkerSteps,
-			"foundry_runs":    st.foundryRuns,
-			"needs_follow_up": true,
-		}
+		intentEvidence["worker_status"] = "unfinished_needs_reallocation"
+		intentEvidence["needs_follow_up"] = true
 		st.hints++
 		fID := uuid.NewString()
 		_ = e.store.UpsertExplorationNode(graph.ExplorationNode{
@@ -840,7 +863,7 @@ func (e *Engine) runAnchoredWorker(
 			Worker:        workerName,
 			Kind:          "hint",
 			Title:         "[REDISTRIBUIR] Investigação inconclusiva: " + truncateText(intent.Title, 70),
-			Description:   fmt.Sprintf("Worker %s esgotou %d passos sem confirmar achado nem descartar hipótese (foundryRuns=%d, facts=%d). O Planner deve redistribuir ou aprofundar este alvo.", workerName, maxWorkerSteps, st.foundryRuns, st.facts),
+			Description:   fmt.Sprintf("Worker %s encerrou com motivo %s após %d passos, sem registrar candidato nem descartar hipótese (foundryRuns=%d, facts=%d). A investigação permanece inconclusiva.", workerName, st.terminalReason, st.stepsUsed, st.foundryRuns, st.facts),
 			Status:        "confirmed",
 			Severity:      "info",
 			Category:      intent.Category,
