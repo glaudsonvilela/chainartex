@@ -17,7 +17,31 @@ const questSchema = `CREATE TABLE IF NOT EXISTS campaign_quests (
  title TEXT NOT NULL, focus TEXT NOT NULL, category TEXT NOT NULL, role TEXT NOT NULL,
  status TEXT NOT NULL DEFAULT 'queued', attempts INTEGER NOT NULL DEFAULT 0,
  owner TEXT NOT NULL DEFAULT '', result TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL
-); CREATE INDEX IF NOT EXISTS idx_quests_queue ON campaign_quests(audit_id,status,attempts,updated_at);`
+); CREATE INDEX IF NOT EXISTS idx_quests_queue ON campaign_quests(audit_id,status,attempts,updated_at);
+CREATE TABLE IF NOT EXISTS campaign_quest_events (
+ seq INTEGER PRIMARY KEY AUTOINCREMENT,
+ audit_id TEXT NOT NULL REFERENCES audits(id) ON DELETE CASCADE,
+ quest_id TEXT NOT NULL REFERENCES campaign_quests(id) ON DELETE CASCADE,
+ event_kind TEXT NOT NULL, previous_status TEXT NOT NULL, status TEXT NOT NULL,
+ attempts INTEGER NOT NULL, result TEXT NOT NULL, recorded_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_quest_events_audit ON campaign_quest_events(audit_id,seq);
+CREATE INDEX IF NOT EXISTS idx_quest_events_quest ON campaign_quest_events(quest_id,seq);
+CREATE TRIGGER IF NOT EXISTS campaign_quest_created AFTER INSERT ON campaign_quests
+BEGIN
+ INSERT INTO campaign_quest_events(audit_id,quest_id,event_kind,previous_status,status,attempts,result,recorded_at)
+ VALUES(NEW.audit_id,NEW.id,'created','',NEW.status,NEW.attempts,NEW.result,NEW.updated_at);
+END;
+CREATE TRIGGER IF NOT EXISTS campaign_quest_transition AFTER UPDATE ON campaign_quests
+WHEN OLD.status<>NEW.status OR OLD.attempts<>NEW.attempts OR OLD.result<>NEW.result
+BEGIN
+ INSERT INTO campaign_quest_events(audit_id,quest_id,event_kind,previous_status,status,attempts,result,recorded_at)
+ VALUES(NEW.audit_id,NEW.id,'transition',OLD.status,NEW.status,NEW.attempts,NEW.result,NEW.updated_at);
+END;
+INSERT INTO campaign_quest_events(audit_id,quest_id,event_kind,previous_status,status,attempts,result,recorded_at)
+ SELECT q.audit_id,q.id,'baseline','',q.status,q.attempts,q.result,strftime('%Y-%m-%dT%H:%M:%fZ','now')
+ FROM campaign_quests q
+ WHERE NOT EXISTS (SELECT 1 FROM campaign_quest_events e WHERE e.quest_id=q.id);`
 
 func (s *Store) EnqueueQuest(q graph.Quest) (string, error) {
 	return enqueueCampaignQuest(s.db, q)
