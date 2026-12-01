@@ -39,3 +39,9 @@ The `cohort RUNS.json` command summarizes 2–100 complete paired runs on the pu
 ```
 
 The example is a schema illustration, not a valid submission: include at least two unique pairs and all eight answers in each condition. Record model revision, settings, execution date and any available seed separately. Do not expose the answer key to the model. The report gives aggregate exact-evidence pass counts, per-skill gains and losses, and improved/regressed/tied pairs; it refuses incomplete or mislabeled comparisons. Repetitions on a public fixture are descriptive only, not independent unseen tasks. No capability or maturity verdict is inferred automatically, and CI tests use controlled answer-key submissions, not model results.
+
+## Public-model CPU probe
+
+The separate GitHub Actions job `benign-model-probe` runs the public 0.5B Qwen2.5 Instruct checkpoint at revision `7ae557604adf67be50417f59c2c2f167def9a775`. This model was chosen to fit a CPU runner without credentials, not because it represents the production model. Only public benign case text is provided, one case per generation. The same cases are evaluated in original and reversed evidence order with fixed greedy decoding. Invalid outputs are omitted from the submission and count as missing, not repaired with the answer key. Results, raw responses, observed output-token counts, latency and model metadata are retained in the CI artifact for seven days.
+
+This probe measures a small model on a small public corpus, including sensitivity to evidence order. It does not measure the ChainArtex production model, generalization, learned behavior or autonomous audit performance. There is no production executor integration and no model output can dispatch any action. The previous statement that no inference had been implemented refers to the deterministic-only scorer before this separate probe.

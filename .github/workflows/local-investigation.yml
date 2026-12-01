@@ -65,3 +65,48 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Type-check the web interface
         run: npx --no-install tsc --noEmit
+
+  benign-model-probe:
+    # Public model; no credentials or production inference endpoint are used.
+    # Run only for this repository's own PR branch, or an explicit dispatch.
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: "1"
+      TOKENIZERS_PARALLELISM: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Validate strict model-response parser
+        run: python benchmarks/cognition/model_probe.py --self-test
+      - name: Install CPU inference dependencies
+        run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.7.1
+          python -m pip install transformers==4.53.3
+      - name: Export public benign cases and evaluate the pinned model
+        run: |
+          mkdir -p "$RUNNER_TEMP/cognition-results"
+          go run ./benchmarks/cognition cases > "$RUNNER_TEMP/cognition-results/cases.json"
+          python benchmarks/cognition/model_probe.py --cases "$RUNNER_TEMP/cognition-results/cases.json" --out "$RUNNER_TEMP/cognition-results"
+      - name: Score both evidence orders without imputing invalid responses
+        run: |
+          for label in original-evidence-order reversed-evidence-order; do
+            go run ./benchmarks/cognition score "$RUNNER_TEMP/cognition-results/$label.json" | tee "$RUNNER_TEMP/cognition-results/$label-score.json"
+          done
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: benign-model-probe
+          path: ${{ runner.temp }}/cognition-results/
+          if-no-files-found: ignore
+          retention-days: 7
