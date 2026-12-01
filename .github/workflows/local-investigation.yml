@@ -40,7 +40,7 @@ jobs:
         run: go test -count=1 ./internal/storage ./internal/agent ./internal/llm ./internal/normaruntime
       - name: Check concurrent handoff and queue ownership
         if: ${{ always() }}
-        run: go test -race -count=1 ./internal/storage -run 'TestQuest(Handoff|Queue|Disposition)'
+        run: go test -race -count=1 ./internal/storage -run 'TestQuest(Handoff|Queue|Disposition|Events)'
 
   web-typecheck:
     runs-on: ubuntu-latest
