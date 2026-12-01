@@ -42,12 +42,16 @@ func run(args []string,w io.Writer)error{
 	case len(args)==2&&args[0]=="score":
 		s,err:=readSubmission(args[1]);if err!=nil{return err}
 		result,err=score(s);if err!=nil{return err}
+	case len(args)==3&&args[0]=="stability":
+		a,err:=readSubmission(args[1]);if err!=nil{return err}
+		b,err:=readSubmission(args[2]);if err!=nil{return err}
+		result,err=measureStability(a,b);if err!=nil{return err}
 	case len(args)==3&&args[0]=="compare":
 		b,err:=readSubmission(args[1]);if err!=nil{return err}
 		a,err:=readSubmission(args[2]);if err!=nil{return err}
 		result,err=compare(b,a);if err!=nil{return err}
 	default:
-		return fmt.Errorf("usage: cognition cases | score ANSWERS.json | compare BEFORE.json AFTER.json | booking-lab | cohort RUNS.json")
+		return fmt.Errorf("usage: cognition cases | score ANSWERS.json | compare BEFORE.json AFTER.json | booking-lab | cohort RUNS.json | stability FIRST.json SECOND.json")
 	}
 	enc:=json.NewEncoder(w);enc.SetIndent("","  ");return enc.Encode(result)
 }

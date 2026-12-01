@@ -103,6 +103,7 @@ jobs:
           for label in original-evidence-order reversed-evidence-order; do
             go run ./benchmarks/cognition score "$RUNNER_TEMP/cognition-results/$label.json" | tee "$RUNNER_TEMP/cognition-results/$label-score.json"
           done
+          go run ./benchmarks/cognition stability "$RUNNER_TEMP/cognition-results/original-evidence-order.json" "$RUNNER_TEMP/cognition-results/reversed-evidence-order.json" | tee "$RUNNER_TEMP/cognition-results/order-stability.json"
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}
         with:
