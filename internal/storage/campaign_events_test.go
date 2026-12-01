@@ -135,3 +135,69 @@ func TestQuestEventsLegacyMigrationRecordsBaselineOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestQuestEventsMetricsDoNotInferUnobservedClaims(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "metrics.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, audit := range []string{"a", "b"} {
+		if err = s.CreateAudit(graph.AuditSession{ID: audit, Name: audit}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id, err := s.EnqueueQuest(graph.Quest{AuditID: "a", TargetDir: "/fixture", Focus: "one"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.EnqueueQuest(graph.Quest{AuditID: "b", TargetDir: "/fixture", Focus: "two"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.ClaimQuest("a", "first"); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.RecoverQuests("a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.ClaimQuest("a", "second"); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.FinishQuest(id, "second", "retryable", "paused"); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.ResolveQuest("a", id, "retry", "operator requested retry"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.ClaimQuest("a", "third"); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.FinishQuest(id, "third", "evidence_ready", "awaiting review"); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.ReviewQuest("a", id, "validated"); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.ReviewQuest("a", id, "evidence_ready"); err != nil {
+		t.Fatal(err)
+	}
+	metrics, err := s.QuestHistoryMetrics("a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := graph.QuestHistoryMetrics{Events: 10, Created: 1, Claims: 3, Released: 2, Recovered: 1, ReturnedIncomplete: 1, ReviewRevocations: 1}
+	if metrics != want {
+		t.Fatalf("metrics: got %+v want %+v", metrics, want)
+	}
+	other, err := s.QuestHistoryMetrics("b")
+	if err != nil || other.Events != 1 || other.Created != 1 || other.Claims != 0 {
+		t.Fatalf("mission scope: %+v %v", other, err)
+	}
+	if _, err = s.db.Exec(`UPDATE campaign_quest_events SET event_kind='baseline' WHERE quest_id=? AND event_kind='created'`, id); err != nil {
+		t.Fatal(err)
+	}
+	metrics, err = s.QuestHistoryMetrics("a")
+	if err != nil || metrics.Created != 0 || metrics.LegacyBaselines != 1 || metrics.Claims != 3 {
+		t.Fatalf("baseline accounting: %+v %v", metrics, err)
+	}
+}
