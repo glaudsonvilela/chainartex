@@ -18,3 +18,24 @@ CI runs only deterministic scorer controls (including answer-key controls, not m
 Run `go run ./benchmarks/cognition booking-lab` only in the authorized CI runner. This is a separate deterministic demonstration, not an agent or an audit runtime feature. It compares a first-approved-notice reference against a revision-aware room recommendation for eight fictional bookings. Current contradictory notices, unknown availability, seating and spending limits can cause abstention; approved newer revisions supersede older records. Tests include order permutations, conflicting notices, hard resource limits and malformed input. No reservation or external operation is made.
 
 The comparison is intentionally constructed to exercise the stated rule differences. The reference is not the existing ChainArtex planner or an LLM; any score difference is evidence only of correctness on this small fixture set. It is not a measure of general intelligence, audit performance, learned behavior or the resolution of the production cognitive bottleneck.
+
+## Repeated paired model submissions
+
+The `cohort RUNS.json` command summarizes 2–100 complete paired runs on the public benign corpus. Format:
+
+```json
+{
+  "corpus": "synthetic-cognition-v1",
+  "before_condition": "baseline-config",
+  "after_condition": "candidate-config",
+  "pairs": [
+    {
+      "id": "run-001",
+      "before": {"label":"baseline-config","answers":[]},
+      "after": {"label":"candidate-config","answers":[]}
+    }
+  ]
+}
+```
+
+The example is a schema illustration, not a valid submission: include at least two unique pairs and all eight answers in each condition. Record model revision, settings, execution date and any available seed separately. Do not expose the answer key to the model. The report gives aggregate exact-evidence pass counts, per-skill gains and losses, and improved/regressed/tied pairs; it refuses incomplete or mislabeled comparisons. Repetitions on a public fixture are descriptive only, not independent unseen tasks. No capability or maturity verdict is inferred automatically, and CI tests use controlled answer-key submissions, not model results.

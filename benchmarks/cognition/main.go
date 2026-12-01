@@ -8,17 +8,21 @@ import (
 	"os"
 )
 
-func readSubmission(path string)(Submission,error){
-	var s Submission
+func readJSONFile[T any](path string)(T,error){
+	var s T
 	f,err:=os.Open(path);if err!=nil{return s,err};defer f.Close()
-	const maxBytes=1<<20
+	const maxBytes=4<<20
 	stat,err:=f.Stat();if err!=nil{return s,err}
-	if stat.Size()>maxBytes{return s,fmt.Errorf("submission exceeds 1 MiB")}
+	if stat.Size()>maxBytes{return s,fmt.Errorf("input exceeds 4 MiB")}
 	dec:=json.NewDecoder(io.LimitReader(f,maxBytes+1));dec.DisallowUnknownFields()
 	if err=dec.Decode(&s);err!=nil{return s,err}
 	var extra any
 	if err=dec.Decode(&extra);!errors.Is(err,io.EOF){return s,fmt.Errorf("expected one JSON submission")}
 	return s,nil
+}
+
+func readSubmission(path string)(Submission,error){
+	return readJSONFile[Submission](path)
 }
 
 func run(args []string,w io.Writer)error{
@@ -32,6 +36,9 @@ func run(args []string,w io.Writer)error{
 			Corpus string `json:"corpus"`
 			Cases []Case `json:"cases"`
 		}{corpusVersion,publicCases()}
+	case len(args)==2&&args[0]=="cohort":
+		c,err:=readJSONFile[Cohort](args[1]);if err!=nil{return err}
+		result,err=compareCohort(c);if err!=nil{return err}
 	case len(args)==2&&args[0]=="score":
 		s,err:=readSubmission(args[1]);if err!=nil{return err}
 		result,err=score(s);if err!=nil{return err}
@@ -40,7 +47,7 @@ func run(args []string,w io.Writer)error{
 		a,err:=readSubmission(args[2]);if err!=nil{return err}
 		result,err=compare(b,a);if err!=nil{return err}
 	default:
-		return fmt.Errorf("usage: cognition cases | score ANSWERS.json | compare BEFORE.json AFTER.json | booking-lab")
+		return fmt.Errorf("usage: cognition cases | score ANSWERS.json | compare BEFORE.json AFTER.json | booking-lab | cohort RUNS.json")
 	}
 	enc:=json.NewEncoder(w);enc.SetIndent("","  ");return enc.Encode(result)
 }
