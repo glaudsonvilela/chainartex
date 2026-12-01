@@ -31,3 +31,16 @@ type QuestEvent struct {
 	Result         string `json:"result"`
 	RecordedAt     string `json:"recorded_at"`
 }
+
+// QuestHistoryMetrics counts observed lifecycle events across the full mission
+// history. Legacy baselines are reported separately rather than reconstructed.
+type QuestHistoryMetrics struct {
+	Events             int `json:"events"`
+	Created            int `json:"created"`
+	LegacyBaselines    int `json:"legacy_baselines"`
+	Claims             int `json:"claims"`
+	Released           int `json:"released"`
+	Recovered          int `json:"recovered"`
+	ReturnedIncomplete int `json:"returned_incomplete"`
+	ReviewRevocations  int `json:"review_revocations"`
+}
