@@ -21,6 +21,7 @@ type CampaignView struct {
 	HistoryMetrics graph.QuestHistoryMetrics `json:"history_metrics"`
 	AttemptRecords []graph.QuestAttemptRecord `json:"attempt_records"`
 	AttemptMetrics graph.QuestAttemptMetrics `json:"attempt_metrics"`
+	AttemptCoverage graph.QuestAttemptCoverage `json:"attempt_coverage"`
 	Queued     int           `json:"queued"`
 	Active     int           `json:"active"`
 	Pending    int           `json:"pending"`
@@ -38,7 +39,7 @@ func (e *Engine) Campaign(auditID string) (CampaignView, error) {
 		return CampaignView{}, err
 	}
 	quests, snap := snapshot.Quests, snapshot.Graph
-	v := CampaignView{Quests: quests, Events: snapshot.Events, Hypotheses: hypothesisStatuses(snap, quests), HistoryMetrics: snapshot.Metrics, AttemptRecords: snapshot.Attempts, AttemptMetrics: snapshot.AttemptMetrics, Next: "Aguardando a próxima tarefa ou orientação."}
+	v := CampaignView{Quests: quests, Events: snapshot.Events, Hypotheses: hypothesisStatuses(snap, quests), HistoryMetrics: snapshot.Metrics, AttemptRecords: snapshot.Attempts, AttemptMetrics: snapshot.AttemptMetrics, AttemptCoverage: snapshot.AttemptCoverage, Next: "Aguardando a próxima tarefa ou orientação."}
 	credited := map[string]bool{}
 	// Recompute credit from the latest review, so refutations revoke earlier credit.
 	for _, n := range snap.ExplorationNodes {

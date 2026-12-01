@@ -7,7 +7,8 @@ type Hypothesis = { id: string; title: string; recorded_status: string; state: s
 type HistoryMetrics = { events: number; created: number; legacy_baselines: number; claims: number; released: number; recovered: number; returned_incomplete: number; review_revocations: number };
 type AttemptRecord = { quest_id: string; attempt: number; steps: number; duration_ms: number; terminal_reason: string; disposition: string; recorded_at: string };
 type AttemptMetrics = { recorded: number; steps: number; duration_ms: number };
-type Campaign = { attempt_records?: AttemptRecord[]; attempt_metrics?: AttemptMetrics; history_metrics?: HistoryMetrics; hypotheses?: Hypothesis[]; quests: Quest[]; events?: QuestEvent[]; queued: number; active: number; pending: number; deferred: number; candidates: number; validated: number; refuted: number; team_points: number; next: string };
+type AttemptCoverage = { claims: number; observed: number; active: number; unobserved: number; inconsistent_tasks: number; records_outside_counter: number };
+type Campaign = { attempt_coverage?: AttemptCoverage; attempt_records?: AttemptRecord[]; attempt_metrics?: AttemptMetrics; history_metrics?: HistoryMetrics; hypotheses?: Hypothesis[]; quests: Quest[]; events?: QuestEvent[]; queued: number; active: number; pending: number; deferred: number; candidates: number; validated: number; refuted: number; team_points: number; next: string };
 const labels: Record<string,string> = {queued:"Na fila", investigating:"Em investigação",retryable:"Precisa retomar",evidence_ready:"Candidato — aguarda revisão",refuted:"Hipótese descartada",validated:"Validação independente registrada",deferred:"Adiada com motivo",handed_off:"Pistas repassadas"};
 const hypothesisLabels: Record<string,string> = {open:"Em aberto",awaiting_review:"Aguarda revisão",limitations_recorded:"Limitações registradas",review_recorded:"Revisão registrada",discard_reported:"Descarte relatado"};
 const roles: Record<string,string> = {explorer:"Explorador",modeler:"Modelador",experimenter:"Experimentador"};
@@ -49,6 +50,11 @@ export default function CampaignBoard({apiBase,auditId,token,onResume}:{apiBase:
   {data.attempt_metrics&&<details><summary>Telemetria por tentativa</summary>
    <p className="muted">Somente tentativas com retorno de execução registrado. Tempo acumulado dos workers (pode incluir sobreposição); não é duração da missão, custo de tokens ou medida de qualidade.</p>
    <div className="campaign-stats">{[["Tentativas observadas",data.attempt_metrics.recorded],["Passos registrados",data.attempt_metrics.steps],["Segundos acumulados",(data.attempt_metrics.duration_ms/1000).toFixed(1)]].map(([label,value])=><div key={label}><strong>{value}</strong><span>{label}</span></div>)}</div>
+   {data.attempt_coverage&&<div>
+    <p><strong>Cobertura dos registros:</strong> {data.attempt_coverage.observed} de {data.attempt_coverage.claims} aquisições registradas com observação de retorno; {data.attempt_coverage.active} em andamento; {data.attempt_coverage.unobserved} sem observação disponível.</p>
+    <p className="muted">Uma ausência pode refletir interrupção, execução anterior à instrumentação ou falha antes do retorno. Não representa consumo zero.</p>
+    {(data.attempt_coverage.inconsistent_tasks>0||data.attempt_coverage.records_outside_counter>0)&&<p role="alert">Divergência nos registros: {data.attempt_coverage.inconsistent_tasks} tarefas inconsistentes; {data.attempt_coverage.records_outside_counter} observações fora dos contadores. Verifique a integridade do armazenamento antes de interpretar os totais.</p>}
+   </div>}
    {!data.attempt_records?.length?<p className="muted">Nenhuma tentativa com telemetria disponível.</p>:<div className="campaign-quests">{data.attempt_records.map(a=><article key={a.quest_id+":"+a.attempt} className="campaign-quest">
     <strong>{data.quests.find(q=>q.id===a.quest_id)?.title||a.quest_id}</strong>
     <p>Tentativa {a.attempt} · {labels[a.disposition]||a.disposition} · {a.steps} passos · {(a.duration_ms/1000).toFixed(1)} s</p>

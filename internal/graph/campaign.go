@@ -67,3 +67,14 @@ type QuestAttemptMetrics struct {
 	Steps      int64 `json:"steps"`
 	DurationMS int64 `json:"duration_ms"`
 }
+
+// QuestAttemptCoverage reconciles persisted counters with observed returns.
+// Missing observations are neither zero-effort attempts nor proof failures.
+type QuestAttemptCoverage struct {
+	Claims                  int64 `json:"claims"`
+	Observed                int64 `json:"observed"`
+	Active                  int64 `json:"active"`
+	Unobserved              int64 `json:"unobserved"`
+	InconsistentTasks       int64 `json:"inconsistent_tasks"`
+	RecordsOutsideCounter   int64 `json:"records_outside_counter"`
+}
