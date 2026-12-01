@@ -18,11 +18,18 @@ jobs:
       CGO_ENABLED: "1"
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
+      - name: Install Foundry for existing local Solidity fixtures
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
       - name: Validate storage and local runtime
         run: go test -count=1 ./internal/storage ./internal/agent ./internal/llm ./internal/normaruntime
       - name: Check concurrent handoff and queue ownership
+        if: ${{ always() }}
         run: go test -race -count=1 ./internal/storage -run 'TestQuest(Handoff|Queue)'
