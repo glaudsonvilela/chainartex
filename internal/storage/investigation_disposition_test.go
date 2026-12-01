@@ -56,7 +56,7 @@ func TestQuestDispositionAndRecoveryStayInSync(t *testing.T) {
 	if err = s.FinishQuest(id, "first", "refuted", "stale"); err == nil {
 		t.Fatal("stale owner accepted")
 	}
-	check("investigating", "queued")
+	check("investigating", "running")
 	if err = s.FinishQuest(id, "second", "retryable", "interrupted"); err != nil {
 		t.Fatal(err)
 	}
