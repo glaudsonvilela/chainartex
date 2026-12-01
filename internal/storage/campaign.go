@@ -64,7 +64,7 @@ func (s *Store) ListQuests(auditID string) ([]graph.Quest, error) {
 	return out, rows.Err()
 }
 
-// ClaimQuest is a single atomic SQLite statement. One owner gets each queued task.
+// ClaimQuest atomically claims a task and updates its existing graph intent.
 // Ownership is released after a worker completes, or by lifecycle recovery after
 // all workers of the previous mission run have stopped (no wall-clock expiry race).
 func (s *Store) ClaimQuest(auditID, owner string) (graph.Quest, error) {
@@ -212,8 +212,27 @@ func (s *Store) ReviewQuest(auditID, id, status string) error {
 	if status != "validated" && status != "refuted" && status != "evidence_ready" {
 		return fmt.Errorf("invalid review state")
 	}
-	_, err := s.db.Exec(`UPDATE campaign_quests SET status=?,updated_at=? WHERE audit_id=? AND id=? AND status IN ('evidence_ready','validated','refuted')`, status, time.Now().UTC().Format(time.RFC3339Nano), auditID, id)
-	return err
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	res, err := tx.Exec(`UPDATE campaign_quests SET status=?,updated_at=CASE WHEN status<>? THEN ? ELSE updated_at END WHERE audit_id=? AND id=? AND status IN ('evidence_ready','validated','refuted')`, status, status, now, auditID, id)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return sql.ErrNoRows
+	}
+	if _, err = tx.Exec(`UPDATE exploration_nodes SET status=?,updated_at=CASE WHEN status<>? THEN ? ELSE updated_at END WHERE audit_id=? AND id=? AND kind='intent'`, status, status, now, auditID, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) SetIntentStatus(auditID, id, status string) error {
