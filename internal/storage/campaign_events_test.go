@@ -13,7 +13,11 @@ func TestQuestEventsPersistAndRemainMissionScoped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = s.Close() }()
+	defer func() {
+		if s != nil {
+			_ = s.Close()
+		}
+	}()
 	for _, audit := range []string{"first", "second"} {
 		if err = s.CreateAudit(graph.AuditSession{ID: audit, Name: audit}); err != nil {
 			t.Fatal(err)
@@ -82,5 +86,52 @@ func TestQuestEventsPersistAndRemainMissionScoped(t *testing.T) {
 	limited, err := s.ListQuestEvents("first", 2)
 	if err != nil || len(limited) != 2 || limited[0].Sequence != events[0].Sequence {
 		t.Fatalf("bounded history failure: %+v %v", limited, err)
+	}
+}
+
+func TestQuestEventsLegacyMigrationRecordsBaselineOnly(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if s != nil {
+			_ = s.Close()
+		}
+	}()
+	if err = s.CreateAudit(graph.AuditSession{ID: "legacy", Name: "legacy"}); err != nil {
+		t.Fatal(err)
+	}
+	id, err := s.EnqueueQuest(graph.Quest{AuditID: "legacy", TargetDir: "/fixture", Focus: "legacy state"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.ClaimQuest("legacy", "old-owner"); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.FinishQuest(id, "old-owner", "retryable", "stored result"); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a database that predates the history table.
+	if _, err = s.db.Exec(`DROP TRIGGER campaign_quest_created; DROP TRIGGER campaign_quest_transition; DROP TABLE campaign_quest_events;`); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err = s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		s, err = Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		events, err := s.ListQuestEvents("legacy", 100)
+		if err != nil || len(events) != 1 {
+			t.Fatalf("migration history: %+v %v", events, err)
+		}
+		e := events[0]
+		if e.Kind != "baseline" || e.PreviousStatus != "" || e.Status != "retryable" || e.QuestID != id || e.Result != "stored result" {
+			t.Fatalf("baseline invented or lost state: %+v", e)
+		}
 	}
 }
