@@ -267,27 +267,38 @@ func (e *Engine) syncQuestReviews(auditID string) {
 		if q.Status != "evidence_ready" && q.Status != "validated" {
 			continue
 		}
-		status := "evidence_ready"
-		candidates, refuted := 0, 0
-		for _, n := range snap.ExplorationNodes {
-			if n.Kind != "finding" || n.ParentID != q.ID {
-				continue
-			}
-			candidates++
-			if n.Status == "confirmed" && boolFromEvidence(n.Evidence, "judge_available") && boolFromEvidence(n.Evidence, "judge_approved") {
-				ok, _, _ := ValidatePoCExecutionBinding(snap, evidenceString(n.Evidence, "poc_run_id"), n.ParentID, evidenceString(n.Evidence, "file"), evidenceString(n.Evidence, "function"), n.Title)
-				if ok {
-					status = "validated"
-				}
-			}
-			if n.Status == "refuted_by_judge" {
-				refuted++
-			}
-		}
-		if candidates > 0 && candidates == refuted {
-			status = "refuted"
-		}
+		status := questReviewStatus(snap, q.ID)
 		_ = e.store.ReviewQuest(auditID, q.ID, status)
+	}
+}
+
+// A task is settled only when every direct finding has a valid terminal
+// independent review. One approved finding cannot hide an outstanding sibling.
+func questReviewStatus(snap graph.AuditSnapshot, questID string) string {
+	total, validated, refuted := 0, 0, 0
+	for _, n := range snap.ExplorationNodes {
+		if n.Kind != "finding" || n.ParentID != questID {
+			continue
+		}
+		total++
+		if n.Status == "refuted_by_judge" && boolFromEvidence(n.Evidence, "judge_available") {
+			refuted++
+			continue
+		}
+		if n.Status == "confirmed" && boolFromEvidence(n.Evidence, "judge_available") && boolFromEvidence(n.Evidence, "judge_approved") {
+			ok, _, _ := ValidatePoCExecutionBinding(snap, evidenceString(n.Evidence, "poc_run_id"), n.ParentID, evidenceString(n.Evidence, "file"), evidenceString(n.Evidence, "function"), n.Title)
+			if ok {
+				validated++
+			}
+		}
+	}
+	switch {
+	case total == 0 || validated+refuted != total:
+		return "evidence_ready"
+	case validated > 0:
+		return "validated"
+	default:
+		return "refuted"
 	}
 }
 
