@@ -103,6 +103,18 @@ func testCampaignRouting(t *testing.T, fastWorkers bool) {
 		t.Fatalf("unreviewed claims earned credit: %+v", view)
 	}
 	snap, _ := s.GetAuditSnapshot(sess.ID)
+	for _, n := range snap.ExplorationNodes {
+		if n.Kind != "intent" {
+			continue
+		}
+		if evidenceString(n.Evidence, "terminal_reason") == "" {
+			t.Errorf("intent lacks observed terminal reason: %s", n.ID)
+		}
+		steps, ok := n.Evidence["steps_used"].(float64)
+		if !ok || steps < 0 || steps >= 12 {
+			t.Errorf("intent reports invalid steps for a one-response fixture: %s: %v", n.ID, n.Evidence["steps_used"])
+		}
+	}
 	if ok, why := VerifyObjectiveCompletion(snap, "", "Sem falha comprovada", "Experimentos concluídos", true); !ok {
 		t.Fatal(why)
 	}

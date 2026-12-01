@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"chainartex/internal/evm"
 	"chainartex/internal/graph"
@@ -15,6 +16,12 @@ import (
 
 type CampaignView struct {
 	Quests     []graph.Quest `json:"quests"`
+	Events     []graph.QuestEvent `json:"events"`
+	Hypotheses []HypothesisStatus `json:"hypotheses"`
+	HistoryMetrics graph.QuestHistoryMetrics `json:"history_metrics"`
+	AttemptRecords []graph.QuestAttemptRecord `json:"attempt_records"`
+	AttemptMetrics graph.QuestAttemptMetrics `json:"attempt_metrics"`
+	AttemptCoverage graph.QuestAttemptCoverage `json:"attempt_coverage"`
 	Queued     int           `json:"queued"`
 	Active     int           `json:"active"`
 	Pending    int           `json:"pending"`
@@ -27,15 +34,12 @@ type CampaignView struct {
 }
 
 func (e *Engine) Campaign(auditID string) (CampaignView, error) {
-	quests, err := e.store.ListQuests(auditID)
+	snapshot, err := e.store.CampaignSnapshot(context.Background(), auditID, 100)
 	if err != nil {
 		return CampaignView{}, err
 	}
-	snap, err := e.store.GetAuditSnapshot(auditID)
-	if err != nil {
-		return CampaignView{}, err
-	}
-	v := CampaignView{Quests: quests, Next: "Aguardando a próxima tarefa ou orientação."}
+	quests, snap := snapshot.Quests, snapshot.Graph
+	v := CampaignView{Quests: quests, Events: snapshot.Events, Hypotheses: hypothesisStatuses(snap, quests), HistoryMetrics: snapshot.Metrics, AttemptRecords: snapshot.Attempts, AttemptMetrics: snapshot.AttemptMetrics, AttemptCoverage: snapshot.AttemptCoverage, Next: "Aguardando a próxima tarefa ou orientação."}
 	credited := map[string]bool{}
 	// Recompute credit from the latest review, so refutations revoke earlier credit.
 	for _, n := range snap.ExplorationNodes {
@@ -194,7 +198,14 @@ func (e *Engine) runPendingQuests(ctx context.Context, sess *graph.AuditSession,
 				_ = e.store.UpsertExplorationEdge(graph.ExplorationEdge{ID: uuid.NewString(), AuditID: q.AuditID, FromID: q.ParentID, ToID: q.ID, Relation: "spawns"})
 				_, _ = e.postChat(q.AuditID, "assistant", worker, "progress", "Investigação iniciada", fmt.Sprintf("Agora: %s.\nModelo: %s. Papel: %s.\nObjetivo: %s\nPróximo: registrar evidências e repassar o resultado para revisão.", q.Title, questClient.Model, q.Role, q.Focus), map[string]any{"quest_id": q.ID, "state": "investigating"})
 				local := baseSession
+				started := time.Now()
 				st := e.runAnchoredWorker(ctx, &local, q.TargetDir, questClient, guard, worker, intent, byID, files, contracts)
+				observation := graph.QuestAttemptObservation{
+					Attempt: q.Attempts,
+					Steps: st.stepsUsed,
+					DurationMS: time.Since(started).Milliseconds(),
+					TerminalReason: st.terminalReason,
+				}
 				state := "retryable"
 				result := "Investigação inconclusiva; é necessário retomar ou adiar com justificativa."
 				if st.confirmed > 0 {
@@ -205,6 +216,7 @@ func (e *Engine) runPendingQuests(ctx context.Context, sess *graph.AuditSession,
 					result = "Hipótese descartada pelo investigador; sem pontos de prova independente."
 				}
 
+				handoffCommitted := false
 				if st.confirmed == 0 && st.discarded == 0 && (st.facts > 0 || st.hints > 0) && (q.Role == "explorer" || q.Role == "modeler") {
 					nextRole := "modeler"
 					if q.Role == "modeler" {
@@ -222,15 +234,21 @@ func (e *Engine) runPendingQuests(ctx context.Context, sess *graph.AuditSession,
 					}
 					child := graph.Quest{AuditID: q.AuditID, ParentID: q.ID, TargetDir: q.TargetDir, File: q.File, Title: "Aprofundar: " + q.Title, Focus: truncateText(handoff, 5000), Category: q.Category, Role: nextRole}
 					if hasEvidence {
-						if _, err := e.store.EnqueueQuest(child); err == nil {
+						handoffResult := "Pistas preservadas e repassadas ao papel " + nextRole + "; ainda não são provas."
+						if handoffErr := e.store.FinishQuestWithHandoff(q.ID, owner, handoffResult, child, observation); handoffErr == nil {
 							state = "handed_off"
-							result = "Pistas preservadas e repassadas ao papel " + nextRole + "; ainda não são provas."
-							_ = e.store.SetIntentStatus(q.AuditID, q.ID, "handed_off")
+							result = handoffResult
+							handoffCommitted = true
+						} else {
+							result = "Repasse não persistido; evidências preservadas para retomada: " + handoffErr.Error()
 						}
 					}
 				}
-				if err = e.store.FinishQuest(q.ID, owner, state, result); err != nil {
-					result = "Falha ao persistir resultado: " + err.Error()
+				if !handoffCommitted {
+					if err = e.store.FinishQuest(q.ID, owner, state, result, observation); err != nil {
+						result = "Falha ao persistir resultado: " + err.Error()
+						state = "persistence_error"
+					}
 				}
 				_, _ = e.postChat(q.AuditID, "assistant", worker, "progress", "Resultado da tarefa", fmt.Sprintf("Resultado: %s\nPróximo: o coordenador verificará as evidências e as pendências.", result), map[string]any{"quest_id": q.ID, "state": state})
 				mu.Lock()
@@ -260,27 +278,38 @@ func (e *Engine) syncQuestReviews(auditID string) {
 		if q.Status != "evidence_ready" && q.Status != "validated" {
 			continue
 		}
-		status := "evidence_ready"
-		candidates, refuted := 0, 0
-		for _, n := range snap.ExplorationNodes {
-			if n.Kind != "finding" || n.ParentID != q.ID {
-				continue
-			}
-			candidates++
-			if n.Status == "confirmed" && boolFromEvidence(n.Evidence, "judge_available") && boolFromEvidence(n.Evidence, "judge_approved") {
-				ok, _, _ := ValidatePoCExecutionBinding(snap, evidenceString(n.Evidence, "poc_run_id"), n.ParentID, evidenceString(n.Evidence, "file"), evidenceString(n.Evidence, "function"), n.Title)
-				if ok {
-					status = "validated"
-				}
-			}
-			if n.Status == "refuted_by_judge" {
-				refuted++
-			}
-		}
-		if candidates > 0 && candidates == refuted {
-			status = "refuted"
-		}
+		status := questReviewStatus(snap, q.ID)
 		_ = e.store.ReviewQuest(auditID, q.ID, status)
+	}
+}
+
+// A task is settled only when every direct finding has a valid terminal
+// independent review. One approved finding cannot hide an outstanding sibling.
+func questReviewStatus(snap graph.AuditSnapshot, questID string) string {
+	total, validated, refuted := 0, 0, 0
+	for _, n := range snap.ExplorationNodes {
+		if n.Kind != "finding" || n.ParentID != questID {
+			continue
+		}
+		total++
+		if n.Status == "refuted_by_judge" && boolFromEvidence(n.Evidence, "judge_available") {
+			refuted++
+			continue
+		}
+		if n.Status == "confirmed" && boolFromEvidence(n.Evidence, "judge_available") && boolFromEvidence(n.Evidence, "judge_approved") {
+			ok, _, _ := ValidatePoCExecutionBinding(snap, evidenceString(n.Evidence, "poc_run_id"), n.ParentID, evidenceString(n.Evidence, "file"), evidenceString(n.Evidence, "function"), n.Title)
+			if ok {
+				validated++
+			}
+		}
+	}
+	switch {
+	case total == 0 || validated+refuted != total:
+		return "evidence_ready"
+	case validated > 0:
+		return "validated"
+	default:
+		return "refuted"
 	}
 }
 
