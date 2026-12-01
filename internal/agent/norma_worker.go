@@ -66,7 +66,7 @@ func workerNormaSpecs() []llm.ToolSpec {
 	return out
 }
 
-func (e *Engine) runNormaAnchoredWorker(ctx context.Context, sess *graph.AuditSession, repoDir string, client *llm.Client, guard *ExecutionGuard, workerName string, intent WorkerIntent, prompt string, execute func(context.Context, plannerStep) (string, bool)) {
+func (e *Engine) runNormaAnchoredWorker(ctx context.Context, sess *graph.AuditSession, repoDir string, client *llm.Client, guard *ExecutionGuard, workerName string, intent WorkerIntent, prompt string, execute func(context.Context, plannerStep) (string, bool)) (string, int) {
 	settled := false
 	attempt := "worker:" + uuid.NewString()
 	provider := &llm.NormaProvider{Client: client, LegacyActions: true, Finished: func() bool { return settled },
@@ -133,4 +133,16 @@ func (e *Engine) runNormaAnchoredWorker(ctx context.Context, sess *graph.AuditSe
 		text = "Etapa local interrompida: " + err.Error()
 	}
 	_, _ = e.postChat(sess.ID, "system", workerName, "tool_card", "Execução Norma", text, meta)
+	reason := string(out.Reason)
+	switch {
+	case ctx.Err() != nil:
+		reason = "context_interrupted"
+	case guard.StopRequested():
+		reason = "paused"
+	case err != nil && reason == "":
+		reason = "runtime_error"
+	case reason == "":
+		reason = "runtime_ended"
+	}
+	return reason, out.Turns
 }
