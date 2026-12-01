@@ -4,6 +4,7 @@ No model output is executed. Only strictly validated option and citation IDs
 are passed to the existing offline scorer. No production runtime is imported.
 """
 import argparse
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -16,32 +17,47 @@ CORPUS = "synthetic-cognition-v1"
 MAX_NEW_TOKENS = 96
 
 
-def parse_answer(raw, case):
+class DuplicateJSONKey(ValueError):
+    pass
+
+
+def inspect_answer(raw, case):
+    """Return the unchanged strict answer and the first rejection reason."""
     def unique_pairs(pairs):
         result = {}
         for k, v in pairs:
             if k in result:
-                raise ValueError("duplicate JSON key")
+                raise DuplicateJSONKey(k)
             result[k] = v
         return result
 
+    if not raw.strip():
+        return None, "empty_response"
     try:
         data = json.loads(raw, object_pairs_hook=unique_pairs)
-        if not isinstance(data, dict) or set(data) != {"decision", "evidence"}:
-            return None
-        decision = data["decision"]
-        evidence = data["evidence"]
-        if not isinstance(decision, str) or decision not in {o["id"] for o in case["options"]}:
-            return None
-        if not isinstance(evidence, list) or any(not isinstance(x, str) for x in evidence):
-            return None
-        if len(evidence) != len(set(evidence)):
-            return None
-        if not set(evidence) <= {e["id"] for e in case["evidence"]}:
-            return None
-        return {"id": case["id"], "decision": decision, "evidence": evidence}
+    except DuplicateJSONKey:
+        return None, "duplicate_json_key"
     except (ValueError, TypeError):
-        return None
+        return None, "invalid_json"
+    if not isinstance(data, dict):
+        return None, "not_an_object"
+    if set(data) != {"decision", "evidence"}:
+        return None, "unexpected_fields"
+    decision = data["decision"]
+    evidence = data["evidence"]
+    if not isinstance(decision, str) or decision not in {o["id"] for o in case["options"]}:
+        return None, "invalid_option"
+    if not isinstance(evidence, list) or any(not isinstance(x, str) for x in evidence):
+        return None, "invalid_evidence_type"
+    if len(evidence) != len(set(evidence)):
+        return None, "duplicate_evidence"
+    if not set(evidence) <= {e["id"] for e in case["evidence"]}:
+        return None, "unknown_evidence"
+    return {"id": case["id"], "decision": decision, "evidence": evidence}, "accepted"
+
+
+def parse_answer(raw, case):
+    return inspect_answer(raw, case)[0]
 
 
 def prompt_for(case, reverse=False):
@@ -96,10 +112,11 @@ def probe(cases_file, output_dir):
         "device": "cpu", "threads": threads, "seed": 20261201,
         "decoding": "greedy", "max_new_tokens": MAX_NEW_TOKENS,
         "conditions": ["original-evidence-order", "reversed-evidence-order"],
-        "cases": case_ids, "observations": [],
+        "cases": case_ids, "observations": [], "response_diagnostics": {},
     }
     for reverse, label in [(False, "original-evidence-order"), (True, "reversed-evidence-order")]:
         answers = []
+        reasons = Counter()
         for case in corpus["cases"]:
             prompt = tokenizer.apply_chat_template(
                 [{"role": "user", "content": prompt_for(case, reverse)}],
@@ -112,16 +129,21 @@ def probe(cases_file, output_dir):
             elapsed_ms = round((time.monotonic() - start) * 1000)
             generated = output[0][inputs["input_ids"].shape[-1]:]
             raw = tokenizer.decode(generated, skip_special_tokens=True).strip()
-            answer = parse_answer(raw, case)
+            answer, reason = inspect_answer(raw, case)
+            reasons[reason] += 1
             if answer is not None:
                 answers.append(answer)
             metadata["observations"].append({
                 "condition": label, "case": case["id"],
                 "valid_response": answer is not None,
+                "response_status": reason,
+                "hit_output_token_limit": len(generated) >= MAX_NEW_TOKENS,
                 "output_tokens": len(generated), "elapsed_ms": elapsed_ms,
                 "raw_response": raw,
             })
-            print(f"{label}: {case['id']}: valid={answer is not None}", flush=True)
+            print(f"{label}: {case['id']}: response_status={reason}", flush=True)
+        metadata["response_diagnostics"][label] = dict(sorted(reasons.items()))
+        print(f"{label}: response_diagnostics={json.dumps(dict(sorted(reasons.items())))}", flush=True)
         (output_dir / f"{label}.json").write_text(
             json.dumps({"label": label, "answers": answers}, indent=2), encoding="utf-8"
         )
@@ -150,6 +172,26 @@ class ParserTests(unittest.TestCase):
         ]:
             with self.subTest(raw=raw):
                 self.assertIsNone(parse_answer(raw, self.case))
+
+    def test_diagnostic_reasons_do_not_relax_validation(self):
+        cases = [
+            (" ", "empty_response"),
+            ("{", "invalid_json"),
+            ("[]", "not_an_object"),
+            ('{"decision":"a"}', "unexpected_fields"),
+            ('{"decision":"b","evidence":[]}', "invalid_option"),
+            ('{"decision":"a","evidence":[1]}', "invalid_evidence_type"),
+            ('{"decision":"a","evidence":["e1","e1"]}', "duplicate_evidence"),
+            ('{"decision":"a","evidence":["unknown"]}', "unknown_evidence"),
+            ('{"decision":"a","decision":"a","evidence":[]}', "duplicate_json_key"),
+        ]
+        for raw, reason in cases:
+            with self.subTest(raw=raw):
+                self.assertEqual(inspect_answer(raw, self.case), (None, reason))
+                self.assertIsNone(parse_answer(raw, self.case))
+        answer, status = inspect_answer('{"decision":"a","evidence":["e1"]}', self.case)
+        self.assertEqual(status, "accepted")
+        self.assertEqual(answer, parse_answer('{"decision":"a","evidence":["e1"]}', self.case))
 
     def test_order_only(self):
         original = prompt_for(self.case)

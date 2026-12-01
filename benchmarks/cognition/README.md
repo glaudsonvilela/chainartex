@@ -49,3 +49,9 @@ This probe measures a small model on a small public corpus, including sensitivit
 ## Descriptive evidence-order stability
 
 The CI probe also runs `stability FIRST.json SECOND.json`. This report separates cases answered in both conditions from cases omitted in one or both, and separately counts option agreement, citation-set agreement and exact passes. Agreements are calculated only where both answers are present. The strict complete-pair requirements of the improvement comparison and cohort evaluator are unchanged. Stability is not accuracy, and a small public probe is not evidence of generalized model improvement.
+
+## First observed public-model result
+
+GitHub Actions run 46648842994 completed on commit 1b2c01b. The public 0.5B model returned one valid-format answer out of eight in original evidence order and zero out of eight in reversed order; zero accepted answers had a correct decision or exact evidence. Invalid answers were not scored semantically. This is a finding about this small model and interface, not a diagnosis of the production model.
+
+The probe now records the first strict rejection category (empty response, invalid JSON, duplicate keys, wrong fields/types, invalid option or evidence identifiers, etc.) for each case and aggregates categories by condition. It also records whether the output token limit was reached. The acceptance criteria and scorer are unchanged; a limit flag alone is not proof of truncation. No answer is repaired or inferred from rejected content.
