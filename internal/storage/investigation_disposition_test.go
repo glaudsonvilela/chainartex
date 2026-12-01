@@ -71,4 +71,20 @@ func TestQuestDispositionAndRecoveryStayInSync(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("evidence_ready", "evidence_ready")
+	if err = s.ReviewQuest("mission", id, "validated"); err != nil {
+		t.Fatal(err)
+	}
+	check("validated", "validated")
+	if err = s.ReviewQuest("mission", id, "evidence_ready"); err != nil {
+		t.Fatal(err)
+	}
+	check("evidence_ready", "evidence_ready")
+	if err = s.ReviewQuest("other", id, "validated"); err == nil {
+		t.Fatal("cross-mission review accepted")
+	}
+	check("evidence_ready", "evidence_ready")
+	if err = s.ReviewQuest("mission", id, "invalid"); err == nil {
+		t.Fatal("invalid review status accepted")
+	}
+	check("evidence_ready", "evidence_ready")
 }
