@@ -18,3 +18,16 @@ type Quest struct {
 	Result    string `json:"result"`
 	UpdatedAt string `json:"updated_at"`
 }
+
+// QuestEvent is a persisted observation of a task state change, not evidence
+// of the correctness of the underlying investigation.
+type QuestEvent struct {
+	Sequence       int64  `json:"sequence"`
+	QuestID        string `json:"quest_id"`
+	Kind           string `json:"kind"`
+	PreviousStatus string `json:"previous_status"`
+	Status         string `json:"status"`
+	Attempts       int    `json:"attempts"`
+	Result         string `json:"result"`
+	RecordedAt     string `json:"recorded_at"`
+}
