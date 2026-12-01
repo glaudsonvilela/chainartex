@@ -41,3 +41,23 @@ jobs:
       - name: Check concurrent handoff and queue ownership
         if: ${{ always() }}
         run: go test -race -count=1 ./internal/storage -run 'TestQuest(Handoff|Queue|Disposition)'
+
+  web-typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install locked web dependencies
+        run: npm ci --ignore-scripts
+      - name: Type-check the web interface
+        run: npx --no-install tsc --noEmit
