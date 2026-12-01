@@ -71,8 +71,17 @@ func scanQuest(row interface{ Scan(...any) error }) (q graph.Quest, err error) {
 	err = row.Scan(&q.ID, &q.AuditID, &q.ParentID, &q.TargetDir, &q.File, &q.Title, &q.Focus, &q.Category, &q.Role, &q.Status, &q.Attempts, &q.Owner, &q.Result, &q.UpdatedAt)
 	return
 }
+type campaignQuestReader interface {
+	Query(string, ...any) (*sql.Rows, error)
+	QueryRow(string, ...any) *sql.Row
+}
+
 func (s *Store) ListQuests(auditID string) ([]graph.Quest, error) {
-	rows, err := s.db.Query(`SELECT `+questColumns+` FROM campaign_quests WHERE audit_id=? ORDER BY updated_at,id`, auditID)
+	return listCampaignQuests(s.db, auditID)
+}
+
+func listCampaignQuests(db campaignQuestReader, auditID string) ([]graph.Quest, error) {
+	rows, err := db.Query(`SELECT `+questColumns+` FROM campaign_quests WHERE audit_id=? ORDER BY updated_at,id`, auditID)
 	if err != nil {
 		return nil, err
 	}

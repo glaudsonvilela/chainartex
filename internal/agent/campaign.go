@@ -30,23 +30,12 @@ type CampaignView struct {
 }
 
 func (e *Engine) Campaign(auditID string) (CampaignView, error) {
-	quests, err := e.store.ListQuests(auditID)
+	snapshot, err := e.store.CampaignSnapshot(context.Background(), auditID, 100)
 	if err != nil {
 		return CampaignView{}, err
 	}
-	snap, err := e.store.GetAuditSnapshot(auditID)
-	if err != nil {
-		return CampaignView{}, err
-	}
-	events, err := e.store.ListQuestEvents(auditID, 100)
-	if err != nil {
-		return CampaignView{}, err
-	}
-	metrics, err := e.store.QuestHistoryMetrics(auditID)
-	if err != nil {
-		return CampaignView{}, err
-	}
-	v := CampaignView{Quests: quests, Events: events, Hypotheses: hypothesisStatuses(snap, quests), HistoryMetrics: metrics, Next: "Aguardando a próxima tarefa ou orientação."}
+	quests, snap := snapshot.Quests, snapshot.Graph
+	v := CampaignView{Quests: quests, Events: snapshot.Events, Hypotheses: hypothesisStatuses(snap, quests), HistoryMetrics: snapshot.Metrics, Next: "Aguardando a próxima tarefa ou orientação."}
 	credited := map[string]bool{}
 	// Recompute credit from the latest review, so refutations revoke earlier credit.
 	for _, n := range snap.ExplorationNodes {

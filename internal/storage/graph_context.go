@@ -3,6 +3,7 @@ package storage
 import (
 	"chainartex/internal/graph"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -17,6 +18,15 @@ func (s *Store) ExplorationView(ctx context.Context, auditID string) (graph.Expl
 		return out, err
 	}
 	defer tx.Rollback()
+	out, err = readExplorationView(ctx, tx, auditID)
+	if err != nil {
+		return out, err
+	}
+	return out, tx.Commit()
+}
+
+func readExplorationView(ctx context.Context, tx *sql.Tx, auditID string) (graph.ExplorationView, error) {
+	var out graph.ExplorationView
 	var existingID string
 	if err := tx.QueryRowContext(ctx, "SELECT id FROM audits WHERE id = ?", auditID).Scan(&existingID); err != nil {
 		return out, err
@@ -109,7 +119,7 @@ func (s *Store) ExplorationView(ctx context.Context, auditID string) (graph.Expl
 		return out, err
 	}
 	rows.Close()
-	return out, tx.Commit()
+	return out, nil
 }
 
 // EvidenceSnapshot is a graph-only snapshot for verifiers. Session contains
