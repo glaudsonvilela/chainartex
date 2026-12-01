@@ -38,6 +38,8 @@ jobs:
           forge build --root "$compiler_check" --use 0.8.24
       - name: Validate storage and local runtime
         run: go test -count=1 ./internal/storage ./internal/agent ./internal/llm ./internal/normaruntime
+      - name: Validate isolated synthetic cognition scorer
+        run: go test -count=1 ./benchmarks/cognition
       - name: Check concurrent handoff and queue ownership
         if: ${{ always() }}
         run: go test -race -count=1 ./internal/storage -run 'TestQuest(Handoff|Queue|Disposition|Events)'
