@@ -3,8 +3,10 @@ import { useEffect, useState } from "react";
 
 type Quest = { id: string; parent_id: string; title: string; focus: string; role: string; status: string; attempts: number; result: string; updated_at: string };
 type QuestEvent = { sequence: number; quest_id: string; kind: string; previous_status: string; status: string; attempts: number; result: string; recorded_at: string };
-type Campaign = { quests: Quest[]; events?: QuestEvent[]; queued: number; active: number; pending: number; deferred: number; candidates: number; validated: number; refuted: number; team_points: number; next: string };
+type Hypothesis = { id: string; title: string; recorded_status: string; state: string; related_tasks: number; open_tasks: number; candidates: number; reviewed: number; discard_reports: number };
+type Campaign = { hypotheses?: Hypothesis[]; quests: Quest[]; events?: QuestEvent[]; queued: number; active: number; pending: number; deferred: number; candidates: number; validated: number; refuted: number; team_points: number; next: string };
 const labels: Record<string,string> = {queued:"Na fila", investigating:"Em investigação",retryable:"Precisa retomar",evidence_ready:"Candidato — aguarda revisão",refuted:"Hipótese descartada",validated:"Validação independente registrada",deferred:"Adiada com motivo",handed_off:"Pistas repassadas"};
+const hypothesisLabels: Record<string,string> = {open:"Em aberto",awaiting_review:"Aguarda revisão",limitations_recorded:"Limitações registradas",review_recorded:"Revisão registrada",discard_reported:"Descarte relatado"};
 const roles: Record<string,string> = {explorer:"Explorador",modeler:"Modelador",experimenter:"Experimentador"};
 export default function CampaignBoard({apiBase,auditId,token,onResume}:{apiBase:string;auditId:string;token:string;onResume:(message:string)=>void}) {
  const [data,setData]=useState<Campaign|null>(null);
@@ -28,6 +30,14 @@ export default function CampaignBoard({apiBase,auditId,token,onResume}:{apiBase:
   </div>
   <p><strong>Próximo marco:</strong> {data.next}</p>
   {error&&<p role="status" className="muted">{error} Os números exibidos são da última atualização recebida.</p>}
+  <details><summary>Hipóteses ({data.hypotheses?.length??0})</summary>
+   <p className="muted">Visão derivada dos registros e tarefas relacionados. Não certifica a conclusão de uma hipótese.</p>
+   {!data.hypotheses?.length?<p className="muted">Nenhuma hipótese registrada.</p>:<div className="campaign-quests">{data.hypotheses.map(h=><article key={h.id} className="campaign-quest">
+    <div className="campaign-heading"><strong>{h.title||h.id}</strong><span className="pill pill-cyan">{hypothesisLabels[h.state]||h.state}</span></div>
+    <p className="muted">Estado original: {h.recorded_status||"Não registrado"}</p>
+    <p>{h.open_tasks} de {h.related_tasks} tarefas em aberto · {h.candidates} candidatos · {h.reviewed} revisões registradas · {h.discard_reports} relatos de descarte</p>
+   </article>)}</div>}
+  </details>
   <details><summary>Histórico de mudanças ({data.events?.length??0} recentes)</summary>
    <p className="muted">Até 100 registros da campanha, em ordem decrescente. Um registro anterior à atualização pode conter apenas o estado inicial observado.</p>
    {!data.events?.length?<p className="muted">Nenhuma mudança registrada.</p>:<div className="campaign-quests">{data.events.map(event=><article key={event.sequence} className="campaign-quest">
