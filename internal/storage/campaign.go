@@ -71,20 +71,34 @@ func (s *Store) ClaimQuest(auditID, owner string) (graph.Quest, error) {
 	return scanQuest(s.db.QueryRow(`UPDATE campaign_quests SET status='investigating',owner=?,attempts=attempts+1,updated_at=? WHERE id=(SELECT id FROM campaign_quests WHERE audit_id=? AND status='queued' ORDER BY attempts,updated_at,id LIMIT 1) AND status='queued' RETURNING `+questColumns, owner, time.Now().UTC().Format(time.RFC3339Nano), auditID))
 }
 func (s *Store) FinishQuest(id, owner, status, result string) error {
+	var intentStatus string
 	switch status {
-	case "evidence_ready", "refuted", "retryable", "handed_off":
+	case "evidence_ready":
+		intentStatus = "evidence_ready"
+	case "refuted":
+		intentStatus = "refuted"
+	case "retryable":
+		intentStatus = "unfinished_needs_reallocation"
+	case "handed_off":
+		intentStatus = "handed_off"
 	default:
 		return fmt.Errorf("invalid worker result: %s", status)
 	}
-	res, err := s.db.Exec(`UPDATE campaign_quests SET status=?,result=?,owner='',updated_at=? WHERE id=? AND owner=? AND status='investigating'`, status, result, time.Now().UTC().Format(time.RFC3339Nano), id, owner)
+	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
-	n, _ := res.RowsAffected()
-	if n != 1 {
-		return fmt.Errorf("quest ownership lost: %s", id)
+	defer tx.Rollback()
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	var auditID string
+	err = tx.QueryRow(`UPDATE campaign_quests SET status=?,result=?,owner='',updated_at=? WHERE id=? AND owner=? AND status='investigating' RETURNING audit_id`, status, result, now, id, owner).Scan(&auditID)
+	if err != nil {
+		return fmt.Errorf("finish quest %s: %w", id, err)
 	}
-	return nil
+	if _, err = tx.Exec(`UPDATE exploration_nodes SET status=?,updated_at=? WHERE audit_id=? AND id=? AND kind='intent'`, intentStatus, now, auditID, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // FinishQuestWithHandoff atomically records a parent result and its successor.
@@ -141,8 +155,19 @@ func (s *Store) FinishQuestWithHandoff(id, owner, result string, child graph.Que
 // RecoverQuests is called only after the engine has exclusive lifecycle ownership
 // of this audit. Already concluded tasks and retryable failures remain untouched.
 func (s *Store) RecoverQuests(auditID string) error {
-	_, err := s.db.Exec(`UPDATE campaign_quests SET status='queued',owner='',result='Retomada após interrupção; evidências anteriores preservadas.',updated_at=? WHERE audit_id=? AND status='investigating'`, time.Now().UTC().Format(time.RFC3339Nano), auditID)
-	return err
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err = tx.Exec(`UPDATE exploration_nodes SET status='queued',updated_at=? WHERE audit_id=? AND kind='intent' AND id IN (SELECT id FROM campaign_quests WHERE audit_id=? AND status='investigating')`, now, auditID, auditID); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(`UPDATE campaign_quests SET status='queued',owner='',result='Retomada após interrupção; evidências anteriores preservadas.',updated_at=? WHERE audit_id=? AND status='investigating'`, now, auditID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 func (s *Store) ResolveQuest(auditID, id, action, reason string) error {
 	if strings.TrimSpace(reason) == "" {
