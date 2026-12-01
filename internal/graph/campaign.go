@@ -44,3 +44,26 @@ type QuestHistoryMetrics struct {
 	ReturnedIncomplete int `json:"returned_incomplete"`
 	ReviewRevocations  int `json:"review_revocations"`
 }
+
+// QuestAttemptObservation contains runtime counters for an actually returned
+// worker attempt. Steps use the worker's existing counter; duration is wall
+// time spent in that worker call. It is not a proof or a token/cost estimate.
+type QuestAttemptObservation struct {
+	Attempt        int    `json:"attempt"`
+	Steps          int    `json:"steps"`
+	DurationMS     int64  `json:"duration_ms"`
+	TerminalReason string `json:"terminal_reason"`
+}
+
+type QuestAttemptRecord struct {
+	QuestID string `json:"quest_id"`
+	QuestAttemptObservation
+	Disposition string `json:"disposition"`
+	RecordedAt  string `json:"recorded_at"`
+}
+
+type QuestAttemptMetrics struct {
+	Recorded   int   `json:"recorded"`
+	Steps      int64 `json:"steps"`
+	DurationMS int64 `json:"duration_ms"`
+}

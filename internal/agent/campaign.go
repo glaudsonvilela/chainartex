@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"chainartex/internal/evm"
 	"chainartex/internal/graph"
@@ -18,6 +19,8 @@ type CampaignView struct {
 	Events     []graph.QuestEvent `json:"events"`
 	Hypotheses []HypothesisStatus `json:"hypotheses"`
 	HistoryMetrics graph.QuestHistoryMetrics `json:"history_metrics"`
+	AttemptRecords []graph.QuestAttemptRecord `json:"attempt_records"`
+	AttemptMetrics graph.QuestAttemptMetrics `json:"attempt_metrics"`
 	Queued     int           `json:"queued"`
 	Active     int           `json:"active"`
 	Pending    int           `json:"pending"`
@@ -35,7 +38,7 @@ func (e *Engine) Campaign(auditID string) (CampaignView, error) {
 		return CampaignView{}, err
 	}
 	quests, snap := snapshot.Quests, snapshot.Graph
-	v := CampaignView{Quests: quests, Events: snapshot.Events, Hypotheses: hypothesisStatuses(snap, quests), HistoryMetrics: snapshot.Metrics, Next: "Aguardando a próxima tarefa ou orientação."}
+	v := CampaignView{Quests: quests, Events: snapshot.Events, Hypotheses: hypothesisStatuses(snap, quests), HistoryMetrics: snapshot.Metrics, AttemptRecords: snapshot.Attempts, AttemptMetrics: snapshot.AttemptMetrics, Next: "Aguardando a próxima tarefa ou orientação."}
 	credited := map[string]bool{}
 	// Recompute credit from the latest review, so refutations revoke earlier credit.
 	for _, n := range snap.ExplorationNodes {
@@ -194,7 +197,14 @@ func (e *Engine) runPendingQuests(ctx context.Context, sess *graph.AuditSession,
 				_ = e.store.UpsertExplorationEdge(graph.ExplorationEdge{ID: uuid.NewString(), AuditID: q.AuditID, FromID: q.ParentID, ToID: q.ID, Relation: "spawns"})
 				_, _ = e.postChat(q.AuditID, "assistant", worker, "progress", "Investigação iniciada", fmt.Sprintf("Agora: %s.\nModelo: %s. Papel: %s.\nObjetivo: %s\nPróximo: registrar evidências e repassar o resultado para revisão.", q.Title, questClient.Model, q.Role, q.Focus), map[string]any{"quest_id": q.ID, "state": "investigating"})
 				local := baseSession
+				started := time.Now()
 				st := e.runAnchoredWorker(ctx, &local, q.TargetDir, questClient, guard, worker, intent, byID, files, contracts)
+				observation := graph.QuestAttemptObservation{
+					Attempt: q.Attempts,
+					Steps: st.stepsUsed,
+					DurationMS: time.Since(started).Milliseconds(),
+					TerminalReason: st.terminalReason,
+				}
 				state := "retryable"
 				result := "Investigação inconclusiva; é necessário retomar ou adiar com justificativa."
 				if st.confirmed > 0 {
@@ -224,7 +234,7 @@ func (e *Engine) runPendingQuests(ctx context.Context, sess *graph.AuditSession,
 					child := graph.Quest{AuditID: q.AuditID, ParentID: q.ID, TargetDir: q.TargetDir, File: q.File, Title: "Aprofundar: " + q.Title, Focus: truncateText(handoff, 5000), Category: q.Category, Role: nextRole}
 					if hasEvidence {
 						handoffResult := "Pistas preservadas e repassadas ao papel " + nextRole + "; ainda não são provas."
-						if handoffErr := e.store.FinishQuestWithHandoff(q.ID, owner, handoffResult, child); handoffErr == nil {
+						if handoffErr := e.store.FinishQuestWithHandoff(q.ID, owner, handoffResult, child, observation); handoffErr == nil {
 							state = "handed_off"
 							result = handoffResult
 							handoffCommitted = true
@@ -234,7 +244,7 @@ func (e *Engine) runPendingQuests(ctx context.Context, sess *graph.AuditSession,
 					}
 				}
 				if !handoffCommitted {
-					if err = e.store.FinishQuest(q.ID, owner, state, result); err != nil {
+					if err = e.store.FinishQuest(q.ID, owner, state, result, observation); err != nil {
 						result = "Falha ao persistir resultado: " + err.Error()
 						state = "persistence_error"
 					}

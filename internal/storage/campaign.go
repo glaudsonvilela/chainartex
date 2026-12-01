@@ -18,6 +18,18 @@ const questSchema = `CREATE TABLE IF NOT EXISTS campaign_quests (
  status TEXT NOT NULL DEFAULT 'queued', attempts INTEGER NOT NULL DEFAULT 0,
  owner TEXT NOT NULL DEFAULT '', result TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL
 ); CREATE INDEX IF NOT EXISTS idx_quests_queue ON campaign_quests(audit_id,status,attempts,updated_at);
+CREATE TABLE IF NOT EXISTS campaign_quest_attempt_observations (
+ audit_id TEXT NOT NULL REFERENCES audits(id) ON DELETE CASCADE,
+ quest_id TEXT NOT NULL REFERENCES campaign_quests(id) ON DELETE CASCADE,
+ attempt INTEGER NOT NULL CHECK(attempt>0),
+ steps INTEGER NOT NULL CHECK(steps>=0),
+ duration_ms INTEGER NOT NULL CHECK(duration_ms>=0),
+ terminal_reason TEXT NOT NULL,
+ disposition TEXT NOT NULL,
+ recorded_at TEXT NOT NULL,
+ PRIMARY KEY(quest_id,attempt)
+);
+CREATE INDEX IF NOT EXISTS idx_quest_attempt_observations_audit ON campaign_quest_attempt_observations(audit_id,recorded_at,quest_id,attempt);
 CREATE TABLE IF NOT EXISTS campaign_quest_events (
  seq INTEGER PRIMARY KEY AUTOINCREMENT,
  audit_id TEXT NOT NULL REFERENCES audits(id) ON DELETE CASCADE,
@@ -119,7 +131,7 @@ func (s *Store) ClaimQuest(auditID, owner string) (graph.Quest, error) {
 	}
 	return q, nil
 }
-func (s *Store) FinishQuest(id, owner, status, result string) error {
+func (s *Store) FinishQuest(id, owner, status, result string, observation ...graph.QuestAttemptObservation) error {
 	var intentStatus string
 	switch status {
 	case "evidence_ready":
@@ -140,9 +152,13 @@ func (s *Store) FinishQuest(id, owner, status, result string) error {
 	defer tx.Rollback()
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	var auditID string
-	err = tx.QueryRow(`UPDATE campaign_quests SET status=?,result=?,owner='',updated_at=? WHERE id=? AND owner=? AND status='investigating' RETURNING audit_id`, status, result, now, id, owner).Scan(&auditID)
+	var attempt int
+	err = tx.QueryRow(`UPDATE campaign_quests SET status=?,result=?,owner='',updated_at=? WHERE id=? AND owner=? AND status='investigating' RETURNING audit_id,attempts`, status, result, now, id, owner).Scan(&auditID, &attempt)
 	if err != nil {
 		return fmt.Errorf("finish quest %s: %w", id, err)
+	}
+	if err = saveQuestAttemptObservation(tx, auditID, id, attempt, status, now, observation); err != nil {
+		return err
 	}
 	if _, err = tx.Exec(`UPDATE exploration_nodes SET status=?,updated_at=? WHERE audit_id=? AND id=? AND kind='intent'`, intentStatus, now, auditID, id); err != nil {
 		return err
@@ -153,7 +169,7 @@ func (s *Store) FinishQuest(id, owner, status, result string) error {
 // FinishQuestWithHandoff atomically records a parent result and its successor.
 // An obsolete owner, mismatched scope or deduplication collision cannot publish
 // a handoff. The existing journal still governs replay of worker operations.
-func (s *Store) FinishQuestWithHandoff(id, owner, result string, child graph.Quest) error {
+func (s *Store) FinishQuestWithHandoff(id, owner, result string, child graph.Quest, observation ...graph.QuestAttemptObservation) error {
 	if strings.TrimSpace(result) == "" {
 		return fmt.Errorf("missing handoff result")
 	}
@@ -185,6 +201,9 @@ func (s *Store) FinishQuestWithHandoff(id, owner, result string, child graph.Que
 	}
 	if existing.ParentID != id || existing.Role != child.Role || existing.AuditID != child.AuditID || existing.TargetDir != child.TargetDir || existing.File != child.File {
 		return fmt.Errorf("handoff identity collision")
+	}
+	if err = saveQuestAttemptObservation(tx, parent.AuditID, id, parent.Attempts, "handed_off", now, observation); err != nil {
+		return err
 	}
 	if _, err = tx.Exec(`UPDATE exploration_nodes SET status='handed_off',updated_at=? WHERE audit_id=? AND id=? AND kind='intent'`, now, parent.AuditID, id); err != nil {
 		return err

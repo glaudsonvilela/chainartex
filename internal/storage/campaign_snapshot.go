@@ -15,6 +15,8 @@ type CampaignSnapshot struct {
 	Quests  []graph.Quest
 	Events  []graph.QuestEvent
 	Metrics graph.QuestHistoryMetrics
+	Attempts []graph.QuestAttemptRecord
+	AttemptMetrics graph.QuestAttemptMetrics
 }
 
 func (s *Store) CampaignSnapshot(ctx context.Context, auditID string, eventLimit int) (CampaignSnapshot, error) {
@@ -40,6 +42,12 @@ func (s *Store) CampaignSnapshot(ctx context.Context, auditID string, eventLimit
 		return CampaignSnapshot{}, err
 	}
 	if out.Metrics, err = readQuestHistoryMetrics(tx, auditID); err != nil {
+		return CampaignSnapshot{}, err
+	}
+	if out.Attempts, err = listQuestAttemptRecords(tx, auditID, eventLimit); err != nil {
+		return CampaignSnapshot{}, err
+	}
+	if out.AttemptMetrics, err = readQuestAttemptMetrics(tx, auditID); err != nil {
 		return CampaignSnapshot{}, err
 	}
 	if err = tx.Commit(); err != nil {

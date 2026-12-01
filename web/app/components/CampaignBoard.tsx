@@ -5,7 +5,9 @@ type Quest = { id: string; parent_id: string; title: string; focus: string; role
 type QuestEvent = { sequence: number; quest_id: string; kind: string; previous_status: string; status: string; attempts: number; result: string; recorded_at: string };
 type Hypothesis = { id: string; title: string; recorded_status: string; state: string; related_tasks: number; open_tasks: number; candidates: number; reviewed: number; discard_reports: number };
 type HistoryMetrics = { events: number; created: number; legacy_baselines: number; claims: number; released: number; recovered: number; returned_incomplete: number; review_revocations: number };
-type Campaign = { history_metrics?: HistoryMetrics; hypotheses?: Hypothesis[]; quests: Quest[]; events?: QuestEvent[]; queued: number; active: number; pending: number; deferred: number; candidates: number; validated: number; refuted: number; team_points: number; next: string };
+type AttemptRecord = { quest_id: string; attempt: number; steps: number; duration_ms: number; terminal_reason: string; disposition: string; recorded_at: string };
+type AttemptMetrics = { recorded: number; steps: number; duration_ms: number };
+type Campaign = { attempt_records?: AttemptRecord[]; attempt_metrics?: AttemptMetrics; history_metrics?: HistoryMetrics; hypotheses?: Hypothesis[]; quests: Quest[]; events?: QuestEvent[]; queued: number; active: number; pending: number; deferred: number; candidates: number; validated: number; refuted: number; team_points: number; next: string };
 const labels: Record<string,string> = {queued:"Na fila", investigating:"Em investigação",retryable:"Precisa retomar",evidence_ready:"Candidato — aguarda revisão",refuted:"Hipótese descartada",validated:"Validação independente registrada",deferred:"Adiada com motivo",handed_off:"Pistas repassadas"};
 const hypothesisLabels: Record<string,string> = {open:"Em aberto",awaiting_review:"Aguarda revisão",limitations_recorded:"Limitações registradas",review_recorded:"Revisão registrada",discard_reported:"Descarte relatado"};
 const roles: Record<string,string> = {explorer:"Explorador",modeler:"Modelador",experimenter:"Experimentador"};
@@ -43,6 +45,16 @@ export default function CampaignBoard({apiBase,auditId,token,onResume}:{apiBase:
    <p className="muted">Contagens de toda a história observada, não apenas dos últimos 100 eventos. Não medem inteligência nem eficácia das análises.</p>
    <div className="campaign-stats">{[["Tarefas criadas",data.history_metrics.created],["Aquisições",data.history_metrics.claims],["Liberações",data.history_metrics.released],["Recuperações",data.history_metrics.recovered],["Retornos inconclusivos",data.history_metrics.returned_incomplete],["Revisões revogadas",data.history_metrics.review_revocations]].map(([label,value])=><div key={label}><strong>{value}</strong><span>{label}</span></div>)}</div>
    {data.history_metrics.legacy_baselines>0&&<p className="muted">{data.history_metrics.legacy_baselines} tarefas preexistentes têm apenas um estado inicial registrado. Eventos anteriores à migração não foram reconstruídos.</p>}
+  </details>}
+  {data.attempt_metrics&&<details><summary>Telemetria por tentativa</summary>
+   <p className="muted">Somente tentativas com retorno de execução registrado. Tempo acumulado dos workers (pode incluir sobreposição); não é duração da missão, custo de tokens ou medida de qualidade.</p>
+   <div className="campaign-stats">{[["Tentativas observadas",data.attempt_metrics.recorded],["Passos registrados",data.attempt_metrics.steps],["Segundos acumulados",(data.attempt_metrics.duration_ms/1000).toFixed(1)]].map(([label,value])=><div key={label}><strong>{value}</strong><span>{label}</span></div>)}</div>
+   {!data.attempt_records?.length?<p className="muted">Nenhuma tentativa com telemetria disponível.</p>:<div className="campaign-quests">{data.attempt_records.map(a=><article key={a.quest_id+":"+a.attempt} className="campaign-quest">
+    <strong>{data.quests.find(q=>q.id===a.quest_id)?.title||a.quest_id}</strong>
+    <p>Tentativa {a.attempt} · {labels[a.disposition]||a.disposition} · {a.steps} passos · {(a.duration_ms/1000).toFixed(1)} s</p>
+    <p className="muted">Motivo: {a.terminal_reason} · <time dateTime={a.recorded_at}>{new Date(a.recorded_at).toLocaleString("pt-BR")}</time></p>
+   </article>)}</div>}
+   <p className="muted">Até 100 registros recentes; execuções anteriores à instrumentação ou interrompidas sem retorno podem não possuir telemetria.</p>
   </details>}
   <details><summary>Histórico de mudanças ({data.events?.length??0} recentes)</summary>
    <p className="muted">Até 100 registros da campanha, em ordem decrescente. Um registro anterior à atualização pode conter apenas o estado inicial observado.</p>
