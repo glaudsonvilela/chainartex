@@ -205,6 +205,7 @@ func (e *Engine) runPendingQuests(ctx context.Context, sess *graph.AuditSession,
 					result = "Hipótese descartada pelo investigador; sem pontos de prova independente."
 				}
 
+				handoffCommitted := false
 				if st.confirmed == 0 && st.discarded == 0 && (st.facts > 0 || st.hints > 0) && (q.Role == "explorer" || q.Role == "modeler") {
 					nextRole := "modeler"
 					if q.Role == "modeler" {
@@ -222,15 +223,21 @@ func (e *Engine) runPendingQuests(ctx context.Context, sess *graph.AuditSession,
 					}
 					child := graph.Quest{AuditID: q.AuditID, ParentID: q.ID, TargetDir: q.TargetDir, File: q.File, Title: "Aprofundar: " + q.Title, Focus: truncateText(handoff, 5000), Category: q.Category, Role: nextRole}
 					if hasEvidence {
-						if _, err := e.store.EnqueueQuest(child); err == nil {
+						handoffResult := "Pistas preservadas e repassadas ao papel " + nextRole + "; ainda não são provas."
+						if handoffErr := e.store.FinishQuestWithHandoff(q.ID, owner, handoffResult, child); handoffErr == nil {
 							state = "handed_off"
-							result = "Pistas preservadas e repassadas ao papel " + nextRole + "; ainda não são provas."
-							_ = e.store.SetIntentStatus(q.AuditID, q.ID, "handed_off")
+							result = handoffResult
+							handoffCommitted = true
+						} else {
+							result = "Repasse não persistido; evidências preservadas para retomada: " + handoffErr.Error()
 						}
 					}
 				}
-				if err = e.store.FinishQuest(q.ID, owner, state, result); err != nil {
-					result = "Falha ao persistir resultado: " + err.Error()
+				if !handoffCommitted {
+					if err = e.store.FinishQuest(q.ID, owner, state, result); err != nil {
+						result = "Falha ao persistir resultado: " + err.Error()
+						state = "persistence_error"
+					}
 				}
 				_, _ = e.postChat(q.AuditID, "assistant", worker, "progress", "Resultado da tarefa", fmt.Sprintf("Resultado: %s\nPróximo: o coordenador verificará as evidências e as pendências.", result), map[string]any{"quest_id": q.ID, "state": state})
 				mu.Lock()
