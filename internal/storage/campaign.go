@@ -68,7 +68,23 @@ func (s *Store) ListQuests(auditID string) ([]graph.Quest, error) {
 // Ownership is released after a worker completes, or by lifecycle recovery after
 // all workers of the previous mission run have stopped (no wall-clock expiry race).
 func (s *Store) ClaimQuest(auditID, owner string) (graph.Quest, error) {
-	return scanQuest(s.db.QueryRow(`UPDATE campaign_quests SET status='investigating',owner=?,attempts=attempts+1,updated_at=? WHERE id=(SELECT id FROM campaign_quests WHERE audit_id=? AND status='queued' ORDER BY attempts,updated_at,id LIMIT 1) AND status='queued' RETURNING `+questColumns, owner, time.Now().UTC().Format(time.RFC3339Nano), auditID))
+	tx, err := s.db.Begin()
+	if err != nil {
+		return graph.Quest{}, err
+	}
+	defer tx.Rollback()
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	q, err := scanQuest(tx.QueryRow(`UPDATE campaign_quests SET status='investigating',owner=?,attempts=attempts+1,updated_at=? WHERE id=(SELECT id FROM campaign_quests WHERE audit_id=? AND status='queued' ORDER BY attempts,updated_at,id LIMIT 1) AND status='queued' RETURNING `+questColumns, owner, now, auditID))
+	if err != nil {
+		return graph.Quest{}, err
+	}
+	if _, err = tx.Exec(`UPDATE exploration_nodes SET status='running',updated_at=? WHERE audit_id=? AND id=? AND kind='intent'`, now, q.AuditID, q.ID); err != nil {
+		return graph.Quest{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return graph.Quest{}, err
+	}
+	return q, nil
 }
 func (s *Store) FinishQuest(id, owner, status, result string) error {
 	var intentStatus string
@@ -113,7 +129,10 @@ func (s *Store) FinishQuestWithHandoff(id, owner, result string, child graph.Que
 		return err
 	}
 	defer tx.Rollback()
-	parent, err := scanQuest(tx.QueryRow(`SELECT `+questColumns+` FROM campaign_quests WHERE id=? AND owner=? AND status='investigating'`, id, owner))
+	// Acquire the write lock before reading. A deferred SQLite transaction
+	// cannot reliably upgrade a read snapshot while another worker writes.
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	parent, err := scanQuest(tx.QueryRow(`UPDATE campaign_quests SET status='handed_off',result=?,owner='',updated_at=? WHERE id=? AND owner=? AND status='investigating' RETURNING `+questColumns, result, now, id, owner))
 	if err != nil {
 		return fmt.Errorf("quest ownership lost: %s: %w", id, err)
 	}
@@ -133,18 +152,6 @@ func (s *Store) FinishQuestWithHandoff(id, owner, result string, child graph.Que
 	}
 	if existing.ParentID != id || existing.Role != child.Role || existing.AuditID != child.AuditID || existing.TargetDir != child.TargetDir || existing.File != child.File {
 		return fmt.Errorf("handoff identity collision")
-	}
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	res, err := tx.Exec(`UPDATE campaign_quests SET status='handed_off',result=?,owner='',updated_at=? WHERE id=? AND owner=? AND status='investigating'`, result, now, id, owner)
-	if err != nil {
-		return err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n != 1 {
-		return fmt.Errorf("quest ownership lost: %s", id)
 	}
 	if _, err = tx.Exec(`UPDATE exploration_nodes SET status='handed_off',updated_at=? WHERE audit_id=? AND id=? AND kind='intent'`, now, parent.AuditID, id); err != nil {
 		return err
