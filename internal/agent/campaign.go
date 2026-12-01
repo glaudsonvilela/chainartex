@@ -17,6 +17,7 @@ type CampaignView struct {
 	Quests     []graph.Quest `json:"quests"`
 	Events     []graph.QuestEvent `json:"events"`
 	Hypotheses []HypothesisStatus `json:"hypotheses"`
+	HistoryMetrics graph.QuestHistoryMetrics `json:"history_metrics"`
 	Queued     int           `json:"queued"`
 	Active     int           `json:"active"`
 	Pending    int           `json:"pending"`
@@ -41,7 +42,11 @@ func (e *Engine) Campaign(auditID string) (CampaignView, error) {
 	if err != nil {
 		return CampaignView{}, err
 	}
-	v := CampaignView{Quests: quests, Events: events, Hypotheses: hypothesisStatuses(snap, quests), Next: "Aguardando a próxima tarefa ou orientação."}
+	metrics, err := e.store.QuestHistoryMetrics(auditID)
+	if err != nil {
+		return CampaignView{}, err
+	}
+	v := CampaignView{Quests: quests, Events: events, Hypotheses: hypothesisStatuses(snap, quests), HistoryMetrics: metrics, Next: "Aguardando a próxima tarefa ou orientação."}
 	credited := map[string]bool{}
 	// Recompute credit from the latest review, so refutations revoke earlier credit.
 	for _, n := range snap.ExplorationNodes {
