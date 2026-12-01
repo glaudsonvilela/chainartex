@@ -28,8 +28,16 @@ jobs:
         uses: foundry-rs/foundry-toolchain@v1
         with:
           version: stable
+      - name: Provision Solidity compilers for offline fixture validation
+        run: |
+          set -euo pipefail
+          compiler_check="$(mktemp -d)"
+          mkdir -p "$compiler_check/src"
+          printf '%s\n' 'pragma solidity >=0.8.20 <0.9.0; contract CompilerCheck {}' > "$compiler_check/src/CompilerCheck.sol"
+          forge build --root "$compiler_check" --use 0.8.20
+          forge build --root "$compiler_check" --use 0.8.24
       - name: Validate storage and local runtime
         run: go test -count=1 ./internal/storage ./internal/agent ./internal/llm ./internal/normaruntime
       - name: Check concurrent handoff and queue ownership
         if: ${{ always() }}
-        run: go test -race -count=1 ./internal/storage -run 'TestQuest(Handoff|Queue)'
+        run: go test -race -count=1 ./internal/storage -run 'TestQuest(Handoff|Queue|Disposition)'
