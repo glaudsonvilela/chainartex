@@ -20,6 +20,14 @@ const questSchema = `CREATE TABLE IF NOT EXISTS campaign_quests (
 ); CREATE INDEX IF NOT EXISTS idx_quests_queue ON campaign_quests(audit_id,status,attempts,updated_at);`
 
 func (s *Store) EnqueueQuest(q graph.Quest) (string, error) {
+	return enqueueCampaignQuest(s.db, q)
+}
+
+type campaignQuestExecutor interface {
+	Exec(string, ...any) (sql.Result, error)
+}
+
+func enqueueCampaignQuest(db campaignQuestExecutor, q graph.Quest) (string, error) {
 	normalize := func(v string) string { return strings.Join(strings.Fields(strings.ToLower(v)), " ") }
 	// Scope deduplication to the mission and repository, retaining the original
 	// identity across retries; a changed experiment can be queued separately.
@@ -29,7 +37,7 @@ func (s *Store) EnqueueQuest(q graph.Quest) (string, error) {
 	}
 	sum := sha256.Sum256([]byte(key))
 	id := "quest-" + hex.EncodeToString(sum[:16])
-	_, err := s.db.Exec(`INSERT OR IGNORE INTO campaign_quests(id,audit_id,parent_id,target_dir,file,title,focus,category,role,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`, id, q.AuditID, q.ParentID, q.TargetDir, q.File, q.Title, q.Focus, q.Category, q.Role, time.Now().UTC().Format(time.RFC3339Nano))
+	_, err := db.Exec(`INSERT OR IGNORE INTO campaign_quests(id,audit_id,parent_id,target_dir,file,title,focus,category,role,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`, id, q.AuditID, q.ParentID, q.TargetDir, q.File, q.Title, q.Focus, q.Category, q.Role, time.Now().UTC().Format(time.RFC3339Nano))
 	return id, err
 }
 
@@ -77,6 +85,57 @@ func (s *Store) FinishQuest(id, owner, status, result string) error {
 		return fmt.Errorf("quest ownership lost: %s", id)
 	}
 	return nil
+}
+
+// FinishQuestWithHandoff atomically records a parent result and its successor.
+// An obsolete owner, mismatched scope or deduplication collision cannot publish
+// a handoff. The existing journal still governs replay of worker operations.
+func (s *Store) FinishQuestWithHandoff(id, owner, result string, child graph.Quest) error {
+	if strings.TrimSpace(result) == "" {
+		return fmt.Errorf("missing handoff result")
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	parent, err := scanQuest(tx.QueryRow(`SELECT `+questColumns+` FROM campaign_quests WHERE id=? AND owner=? AND status='investigating'`, id, owner))
+	if err != nil {
+		return fmt.Errorf("quest ownership lost: %s: %w", id, err)
+	}
+	if child.AuditID != parent.AuditID || child.TargetDir != parent.TargetDir || child.ParentID != parent.ID || child.File != parent.File || strings.TrimSpace(child.Focus) == "" {
+		return fmt.Errorf("handoff outside parent quest scope")
+	}
+	childID, err := enqueueCampaignQuest(tx, child)
+	if err != nil {
+		return err
+	}
+	if childID == id {
+		return fmt.Errorf("handoff points to its own parent")
+	}
+	existing, err := scanQuest(tx.QueryRow(`SELECT `+questColumns+` FROM campaign_quests WHERE id=?`, childID))
+	if err != nil {
+		return err
+	}
+	if existing.ParentID != id || existing.Role != child.Role || existing.AuditID != child.AuditID || existing.TargetDir != child.TargetDir || existing.File != child.File {
+		return fmt.Errorf("handoff identity collision")
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	res, err := tx.Exec(`UPDATE campaign_quests SET status='handed_off',result=?,owner='',updated_at=? WHERE id=? AND owner=? AND status='investigating'`, result, now, id, owner)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return fmt.Errorf("quest ownership lost: %s", id)
+	}
+	if _, err = tx.Exec(`UPDATE exploration_nodes SET status='handed_off',updated_at=? WHERE audit_id=? AND id=? AND kind='intent'`, now, parent.AuditID, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // RecoverQuests is called only after the engine has exclusive lifecycle ownership
