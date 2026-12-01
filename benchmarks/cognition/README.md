@@ -12,3 +12,9 @@ This is an offline, non-security evaluation, separate from the ChainArtex audit 
 A case passes only with the keyed decision and exact evidence set. The report separates decisions from evidence and lists gains and regressions, including when total scores tie. This is intentionally a strict, small diagnostic; some plausible evidence selections may be penalized. The answer key lives in the source and is not a hidden holdout. Do not use this corpus alone to claim model generalization, operational autonomy or improvement in security investigations. Add independently authored unseen benign tasks and multiple runs for a meaningful comparison.
 
 CI runs only deterministic scorer controls (including answer-key controls, not model outputs). No model inference, external API, credentials, network access or executor integration is implemented. No benchmark score for a real model has been recorded.
+
+## Fictional community-center decision lab
+
+Run `go run ./benchmarks/cognition booking-lab` only in the authorized CI runner. This is a separate deterministic demonstration, not an agent or an audit runtime feature. It compares a first-approved-notice reference against a revision-aware room recommendation for eight fictional bookings. Current contradictory notices, unknown availability, seating and spending limits can cause abstention; approved newer revisions supersede older records. Tests include order permutations, conflicting notices, hard resource limits and malformed input. No reservation or external operation is made.
+
+The comparison is intentionally constructed to exercise the stated rule differences. The reference is not the existing ChainArtex planner or an LLM; any score difference is evidence only of correctness on this small fixture set. It is not a measure of general intelligence, audit performance, learned behavior or the resolution of the production cognitive bottleneck.

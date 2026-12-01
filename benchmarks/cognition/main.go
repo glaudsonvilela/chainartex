@@ -24,6 +24,9 @@ func readSubmission(path string)(Submission,error){
 func run(args []string,w io.Writer)error{
 	var result any
 	switch {
+	case len(args)==1&&args[0]=="booking-lab":
+		report,err:=runBookingLab();if err!=nil{return err}
+		result=report
 	case len(args)==1&&args[0]=="cases":
 		result=struct{
 			Corpus string `json:"corpus"`
@@ -37,7 +40,7 @@ func run(args []string,w io.Writer)error{
 		a,err:=readSubmission(args[2]);if err!=nil{return err}
 		result,err=compare(b,a);if err!=nil{return err}
 	default:
-		return fmt.Errorf("usage: cognition cases | score ANSWERS.json | compare BEFORE.json AFTER.json")
+		return fmt.Errorf("usage: cognition cases | score ANSWERS.json | compare BEFORE.json AFTER.json | booking-lab")
 	}
 	enc:=json.NewEncoder(w);enc.SetIndent("","  ");return enc.Encode(result)
 }

@@ -40,6 +40,8 @@ jobs:
         run: go test -count=1 ./internal/storage ./internal/agent ./internal/llm ./internal/normaruntime
       - name: Validate isolated synthetic cognition scorer
         run: go test -count=1 ./benchmarks/cognition
+      - name: Report isolated community-center decision lab
+        run: go run ./benchmarks/cognition booking-lab
       - name: Check concurrent handoff and queue ownership
         if: ${{ always() }}
         run: go test -race -count=1 ./internal/storage -run 'TestQuest(Handoff|Queue|Disposition|Events)'
