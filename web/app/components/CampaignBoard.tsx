@@ -2,7 +2,8 @@
 import { useEffect, useState } from "react";
 
 type Quest = { id: string; parent_id: string; title: string; focus: string; role: string; status: string; attempts: number; result: string; updated_at: string };
-type Campaign = { quests: Quest[]; queued: number; active: number; pending: number; deferred: number; candidates: number; validated: number; refuted: number; team_points: number; next: string };
+type QuestEvent = { sequence: number; quest_id: string; kind: string; previous_status: string; status: string; attempts: number; result: string; recorded_at: string };
+type Campaign = { quests: Quest[]; events?: QuestEvent[]; queued: number; active: number; pending: number; deferred: number; candidates: number; validated: number; refuted: number; team_points: number; next: string };
 const labels: Record<string,string> = {queued:"Na fila", investigating:"Em investigação",retryable:"Precisa retomar",evidence_ready:"Candidato — aguarda revisão",refuted:"Hipótese descartada",validated:"Validação independente registrada",deferred:"Adiada com motivo",handed_off:"Pistas repassadas"};
 const roles: Record<string,string> = {explorer:"Explorador",modeler:"Modelador",experimenter:"Experimentador"};
 export default function CampaignBoard({apiBase,auditId,token,onResume}:{apiBase:string;auditId:string;token:string;onResume:(message:string)=>void}) {
@@ -27,6 +28,15 @@ export default function CampaignBoard({apiBase,auditId,token,onResume}:{apiBase:
   </div>
   <p><strong>Próximo marco:</strong> {data.next}</p>
   {error&&<p role="status" className="muted">{error} Os números exibidos são da última atualização recebida.</p>}
+  <details><summary>Histórico de mudanças ({data.events?.length??0} recentes)</summary>
+   <p className="muted">Até 100 registros da campanha, em ordem decrescente. Um registro anterior à atualização pode conter apenas o estado inicial observado.</p>
+   {!data.events?.length?<p className="muted">Nenhuma mudança registrada.</p>:<div className="campaign-quests">{data.events.map(event=><article key={event.sequence} className="campaign-quest">
+    <strong>{data.quests.find(q=>q.id===event.quest_id)?.title||event.quest_id}</strong>
+    <p>{event.kind==="baseline"?"Estado existente na migração":event.kind==="created"?"Tarefa criada":labels[event.previous_status]||event.previous_status} → {labels[event.status]||event.status}</p>
+    <p className="muted">Tentativa {event.attempts} · <time dateTime={event.recorded_at}>{new Date(event.recorded_at).toLocaleString("pt-BR")}</time></p>
+    {event.result&&<p>{event.result}</p>}
+   </article>)}</div>}
+  </details>
   <details><summary>Tarefas e agentes ({data.quests.length})</summary>
    {data.quests.length===0?<p className="muted">Nenhuma tarefa delegada nesta missão. As ações individuais continuam no histórico abaixo.</p>:<div className="campaign-quests">{data.quests.map(q=><article key={q.id} className="campaign-quest">
     <div className="campaign-heading"><strong>{q.title}</strong><span className="pill pill-cyan">{labels[q.status]||q.status}</span></div>
