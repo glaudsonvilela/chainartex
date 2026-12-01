@@ -1,0 +1,28 @@
+name: Local investigation validation
+
+on:
+  pull_request:
+    branches:
+      - fix/final-review-integrity
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deterministic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CGO_ENABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Validate storage and local runtime
+        run: go test -count=1 ./internal/storage ./internal/agent ./internal/llm ./internal/normaruntime
+      - name: Check concurrent handoff and queue ownership
+        run: go test -race -count=1 ./internal/storage -run 'TestQuest(Handoff|Queue)'
